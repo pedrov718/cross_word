@@ -672,66 +672,25 @@ a {
   }
 }
 
-/* On-screen keyboard */
-.kb {
-  display: none;
-  margin-top: 12px;
-  gap: 6px;
-  grid-template-columns: 1fr;
-  width: 100%;
-  touch-action: manipulation;
-}
-
-.builder-kb {
-  width: var(--board);
-  max-width: 100%;
-}
-
-.kb .row {
-  display: flex;
-  gap: 5px;
-  justify-content: center;
-}
-
-.kb button {
-  flex: 1 1 0;
-  min-width: 0;
-  max-width: 42px;
-  height: 46px;
+/* Hidden native touch-keyboard proxy input */
+.mobile-kbd-proxy {
+  position: fixed;
+  top: 80px;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  border: 0;
   padding: 0;
-  font: inherit;
-  font-size: 1.05rem;
-  font-weight: 600;
-  color: var(--ink);
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  cursor: pointer;
-  touch-action: manipulation;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.kb button.wide {
-  max-width: 60px;
-  flex: 1.5 1 0;
-}
-
-.kb button.util {
-  background: var(--bg);
-  font-weight: 700;
-}
-
-.kb button:active {
-  background: var(--sel);
-  color: #1c1f22;
+  margin: 0;
+  font-size: 16px;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  pointer-events: none;
 }
 
 @media (pointer: coarse), (max-width: 760px) {
-  .kb {
-    display: grid;
-  }
   .input,
   .textarea-full,
   .puzzle-select,
@@ -781,8 +740,8 @@ a {
 }
 
 @media (max-width: 640px) {
-  :root {
-    --board: min(96vw, 450px);
+  .play {
+    --board: min(96vw, max(240px, calc(var(--vvh, 100dvh) - 72px)), 450px);
   }
   .cw-header {
     padding: 8px 10px 6px;
@@ -826,17 +785,6 @@ a {
   }
   .clue-bar .text {
     font-size: 0.95rem;
-  }
-  .kb {
-    margin-top: 8px;
-    gap: 4px;
-  }
-  .kb .row {
-    gap: 4px;
-  }
-  .kb button {
-    height: 42px;
-    font-size: 0.98rem;
   }
 }
 

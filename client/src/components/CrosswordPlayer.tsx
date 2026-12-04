@@ -2,7 +2,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Archive, Check, Copy, Download, Plus, RotateCcw, Send, ShieldCheck, Sparkles } from "lucide-react";
 import { api } from "../lib/api";
-import { OnScreenKeyboard } from "./OnScreenKeyboard";
+import {
+  MobileCrosswordInput,
+  shouldUseNativeTouchInput,
+  type MobileCrosswordInputHandle,
+} from "./MobileCrosswordInput";
 import {
   buildFeedbackText,
   compilePuzzle,
@@ -70,6 +74,9 @@ export const CrosswordPlayer: React.FC = () => {
   const [savedState, setSavedState] = useState(false);
 
   const finishRef = useRef<HTMLDivElement | null>(null);
+  const clueBarRef = useRef<HTMLDivElement | null>(null);
+  const mobileInputRef = useRef<MobileCrosswordInputHandle | null>(null);
+  const lastPointerTypeRef = useRef<string | null>(null);
   const liRefs = useRef<Record<number, HTMLLIElement | null>>({});
   const wasCompleteRef = useRef(false);
   const hydratedRef = useRef(false);
@@ -297,13 +304,37 @@ export const CrosswordPlayer: React.FC = () => {
     if (crossIdx !== undefined) scrollItem(liRefs.current[crossIdx] ?? null);
   }, [activeInfo, crossIdx]);
 
+  // Keep --vvh synced to visualViewport height so mobile clue bar + grid fit above native keyboard
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const syncViewportHeight = () => {
+      document.documentElement.style.setProperty("--vvh", `${Math.round(vv.height)}px`);
+    };
+    syncViewportHeight();
+    vv.addEventListener("resize", syncViewportHeight);
+    return () => {
+      vv.removeEventListener("resize", syncViewportHeight);
+      document.documentElement.style.removeProperty("--vvh");
+    };
+  }, []);
+
   // Blur textboxes when clicking outside inputs so typing resumes on grid
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
+      lastPointerTypeRef.current = e.pointerType;
       const a = document.activeElement as HTMLElement | null;
       const target = e.target as HTMLElement | null;
+      if (!a) return;
+
+      if (mobileInputRef.current?.contains(a)) {
+        if (!target?.closest(".board, .clue-bar, .tools, .list li")) {
+          a.blur();
+        }
+        return;
+      }
+
       if (
-        a &&
         (a.tagName === "TEXTAREA" || a.tagName === "INPUT" || a.tagName === "SELECT") &&
         !target?.closest("textarea, input, select, summary, label")
       ) {
@@ -319,8 +350,22 @@ export const CrosswordPlayer: React.FC = () => {
     };
   }, []);
 
+  const focusBoardKeyboard = useCallback(() => {
+    if (!shouldUseNativeTouchInput(lastPointerTypeRef.current)) return;
+    mobileInputRef.current?.focus();
+    window.setTimeout(() => {
+      const bar = clueBarRef.current;
+      if (!bar) return;
+      const rect = bar.getBoundingClientRect();
+      const vvHeight = window.visualViewport?.height ?? window.innerHeight;
+      if (rect.top < 0 || rect.bottom > vvHeight - 120) {
+        bar.scrollIntoView({ block: "start", behavior: "smooth" });
+      }
+    }, 160);
+  }, []);
+
   const gotoEntry = useCallback(
-    (entryIdx: number) => {
+    (entryIdx: number, openMobileKbd = false) => {
       if (!compiled) return;
       const e = compiled.entries[entryIdx];
       if (!e) return;
@@ -328,8 +373,13 @@ export const CrosswordPlayer: React.FC = () => {
       const empty = e.cells.find(([r, c]) => !grid[r]?.[c]?.v);
       const [r, c] = empty ?? e.cells[0];
       setSel({ r, c });
+      if (openMobileKbd) {
+        focusBoardKeyboard();
+      } else if (mobileInputRef.current?.isFocused()) {
+        mobileInputRef.current.reset();
+      }
     },
-    [compiled, grid]
+    [compiled, grid, focusBoardKeyboard]
   );
 
   const stepClue = useCallback(
@@ -343,7 +393,7 @@ export const CrosswordPlayer: React.FC = () => {
   );
 
   const selectCell = useCallback(
-    (r: number, c: number) => {
+    (r: number, c: number, openMobileKbd = false) => {
       if (!puzzle || !compiled || !isWhiteCell(puzzle.rows, r, c)) return;
       if (sel.r === r && sel.c === c) {
         const other: Direction = activeDir === "A" ? "D" : "A";
@@ -356,8 +406,13 @@ export const CrosswordPlayer: React.FC = () => {
           setDir(activeDir === "A" ? "D" : "A");
         }
       }
+      if (openMobileKbd) {
+        focusBoardKeyboard();
+      } else if (mobileInputRef.current?.isFocused()) {
+        mobileInputRef.current.reset();
+      }
     },
-    [puzzle, compiled, sel.r, sel.c, activeDir]
+    [puzzle, compiled, sel.r, sel.c, activeDir, focusBoardKeyboard]
   );
 
   const typeLetter = useCallback(
@@ -813,10 +868,11 @@ export const CrosswordPlayer: React.FC = () => {
       <main className="cw-main">
         <section className="play">
           <div
+            ref={clueBarRef}
             className="clue-bar"
             onClick={(e) => {
               if ((e.target as HTMLElement).closest("button")) return;
-              selectCell(sel.r, sel.c);
+              selectCell(sel.r, sel.c, true);
             }}
           >
             <button
@@ -895,7 +951,7 @@ export const CrosswordPlayer: React.FC = () => {
                     }}
                     onClick={() => {
                       if (!white) return;
-                      selectCell(r, c);
+                      selectCell(r, c, true);
                     }}
                   >
                     {white && num ? <span className="num">{num}</span> : null}
@@ -906,7 +962,15 @@ export const CrosswordPlayer: React.FC = () => {
             )}
           </div>
 
-          <OnScreenKeyboard onLetter={typeLetter} onBackspace={handleBackspace} />
+          <MobileCrosswordInput
+            ref={mobileInputRef}
+            onLetter={typeLetter}
+            onBackspace={handleBackspace}
+            onArrow={handleArrow}
+            onFlipDir={() => selectCell(sel.r, sel.c)}
+            onNextClue={stepClue}
+            onEscape={() => setOpenMenu(null)}
+          />
         </section>
 
         <section className="lists">
@@ -998,7 +1062,7 @@ export const CrosswordPlayer: React.FC = () => {
                       className={cls}
                       onClick={(ev) => {
                         if ((ev.target as HTMLElement).tagName !== "TEXTAREA") {
-                          gotoEntry(i);
+                          gotoEntry(i, true);
                         }
                       }}
                     >

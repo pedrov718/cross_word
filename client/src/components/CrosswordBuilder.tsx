@@ -1,7 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Circle, Grid, Save, Send, Square, Upload, X } from "lucide-react";
 import { api } from "../lib/api";
-import { OnScreenKeyboard } from "./OnScreenKeyboard";
+import {
+  MobileCrosswordInput,
+  shouldUseNativeTouchInput,
+  type MobileCrosswordInputHandle,
+} from "./MobileCrosswordInput";
 import { compilePuzzle, getEntryAnswer, validatePuzzleData } from "../../../shared/crossword";
 import type { Direction, PuzzleData, PuzzleRecord } from "../../../shared/types";
 
@@ -67,6 +71,8 @@ export const CrosswordBuilder: React.FC<CrosswordBuilderProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const gridContainerRef = useRef<HTMLDivElement | null>(null);
+  const mobileInputRef = useRef<MobileCrosswordInputHandle | null>(null);
+  const lastPointerTypeRef = useRef<string | null>(null);
 
   const puzzleSnapshot: PuzzleData = useMemo(
     () => ({
@@ -505,6 +511,9 @@ export const CrosswordBuilder: React.FC<CrosswordBuilderProps> = ({
             role="grid"
             aria-label="Crossword builder grid"
             style={{ "--n": n } as React.CSSProperties}
+            onPointerDownCapture={(e) => {
+              lastPointerTypeRef.current = e.pointerType;
+            }}
             onKeyDown={handleGridKeyDown}
           >
             {rows.map((rowStr, r) =>
@@ -534,21 +543,27 @@ export const CrosswordBuilder: React.FC<CrosswordBuilderProps> = ({
                       e.preventDefault();
                     }}
                     onClick={(e) => {
-                      gridContainerRef.current?.focus({ preventScroll: true });
                       if (tool === "block" || e.altKey) {
                         toggleBlockAt(r, c);
                         setSel({ r, c });
+                        gridContainerRef.current?.focus({ preventScroll: true });
                         return;
                       }
                       if (tool === "circle" || e.shiftKey) {
                         toggleCircleAt(r, c);
                         setSel({ r, c });
+                        gridContainerRef.current?.focus({ preventScroll: true });
                         return;
                       }
                       if (!isBlock && sel.r === r && sel.c === c) {
                         setDir((d) => (d === "A" ? "D" : "A"));
                       } else {
                         setSel({ r, c });
+                      }
+                      if (shouldUseNativeTouchInput(lastPointerTypeRef.current)) {
+                        mobileInputRef.current?.focus();
+                      } else {
+                        gridContainerRef.current?.focus({ preventScroll: true });
                       }
                     }}
                   >
@@ -559,11 +574,14 @@ export const CrosswordBuilder: React.FC<CrosswordBuilderProps> = ({
               })
             )}
           </div>
-          <OnScreenKeyboard
-            className="builder-kb"
+          <MobileCrosswordInput
+            ref={mobileInputRef}
+            ariaLabel="Crossword builder letter input"
             onLetter={typeBuilderLetter}
             onBackspace={handleBuilderBackspace}
-            onToggleBlock={() => toggleBlockAt(sel.r, sel.c)}
+            onSpecialChar={() => toggleBlockAt(sel.r, sel.c)}
+            onFlipDir={() => setDir((d) => (d === "A" ? "D" : "A"))}
+            onArrow={(dr, dc) => moveStep(sel.r, sel.c, dr, dc, false)}
           />
         </div>
 
