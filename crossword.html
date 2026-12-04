@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Crossword</title>
+<style>
+:root{
+  --bg:#f6f5f1; --panel:#ffffff; --ink:#1c1f22; --muted:#666b70; --line:#d9d7d0;
+  --cell:#ffffff; --block:#1c1f22; --grid-line:#8a8f94;
+  --sel:#ffd84a; --word:#dcefb0; --cross:#eef5d8;
+  --wrong:#c62828; --rev:#2a62b8; --circle:#4a4f54;
+  --accent:#2f6b2f; --accent-ink:#ffffff; --glow:rgba(47,107,47,.55);
+  --board:min(94vw, 450px);
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#16181a; --panel:#202326; --ink:#ececea; --muted:#9aa0a5; --line:#34383c;
+    --cell:#f4f3ee; --block:#0b0c0d; --grid-line:#6c7176;
+    --sel:#f2c62c; --word:#a9c97a; --cross:#33392a;
+    --accent:#8fcb8f; --accent-ink:#10200f; --glow:rgba(143,203,143,.6); --circle:#555a5f;
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  background:var(--bg); color:var(--ink);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  touch-action:manipulation; -webkit-text-size-adjust:100%;
+  padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+}
+header{
+  display:flex; align-items:center; gap:12px; flex-wrap:wrap;
+  max-width:1240px; margin:0 auto; padding:14px 16px 8px;
+}
+h1{font-family:Georgia,"Times New Roman",serif; font-size:1.35rem; margin:0 6px 0 0; font-weight:700}
+.tools{display:flex; gap:8px; align-items:center}
+.menu{position:relative}
+.btn{
+  font:inherit; font-size:.9rem; color:var(--ink); background:var(--panel);
+  border:1px solid var(--line); border-radius:6px; padding:7px 12px; cursor:pointer;
+}
+.btn:hover{border-color:var(--muted)}
+.btn.check, .btn.reveal, .btn.reset{display:inline-flex; align-items:center; gap:6px; font-weight:600}
+.btn.check, .btn.reveal, .btn.reset{border-width:1px}
+.btn svg{width:16px; height:16px; flex:none}
+.btn.check{background:#bfe8b4; border-color:#9fd291; color:#17391a}
+.btn.reveal{background:#2f6b2f; border-color:#2f6b2f; color:#ffffff}
+.btn.reset{background:#b8570f; border-color:#b8570f; color:#ffffff}
+.btn.check:hover, .btn.reveal:hover, .btn.reset:hover{filter:brightness(1.07); border-color:inherit}
+@media (prefers-color-scheme: dark){
+  .btn.check{background:#a9dc9d; border-color:#a9dc9d; color:#10240f}
+  .btn.reveal{background:#3b8a3b; border-color:#3b8a3b}
+  .btn.reset{background:#c9650f; border-color:#c9650f}
+}
+.drop{
+  display:none; position:absolute; z-index:5; top:calc(100% + 4px); right:0; min-width:140px;
+  background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:4px;
+  box-shadow:0 6px 18px rgba(0,0,0,.18);
+}
+.menu.open .drop{display:block}
+.drop button{
+  display:block; width:100%; text-align:left; font:inherit; font-size:.9rem; color:var(--ink);
+  background:none; border:0; padding:8px 10px; border-radius:5px; cursor:pointer;
+}
+.drop button:hover{background:var(--bg)}
+
+main{
+  max-width:1240px; margin:0 auto; padding:0 16px 24px;
+  display:grid; grid-template-columns:var(--board) minmax(0,1fr); gap:24px; align-items:start;
+}
+.play{width:var(--board)}
+
+.clue-bar{
+  display:flex; align-items:center; gap:10px; min-height:58px; margin-bottom:10px;
+  background:var(--sel); color:#1c1f22; border-radius:8px; padding:8px 10px;
+}
+.clue-bar .arrow{
+  flex:none; width:32px; height:32px; border:0; border-radius:50%; cursor:pointer;
+  background:rgba(0,0,0,.12); color:#1c1f22; font-size:1.2rem; line-height:1;
+}
+.clue-bar .label{flex:none; font-weight:700; font-size:1rem; min-width:2.4em}
+.clue-bar .text{flex:1; font-family:Georgia,"Times New Roman",serif; font-size:1.05rem; line-height:1.3}
+
+.board{
+  --n:15;
+  display:grid; grid-template-columns:repeat(var(--n),minmax(0,1fr)); grid-template-rows:repeat(var(--n),minmax(0,1fr));
+  width:var(--board); aspect-ratio:1/1; background:var(--block);
+  border:2px solid var(--block); gap:1px; user-select:none; -webkit-user-select:none;
+}
+.cell{
+  position:relative; min-width:0; min-height:0; background:var(--cell); color:#1c1f22; cursor:pointer; overflow:hidden;
+  display:flex; align-items:flex-end; justify-content:center;
+}
+.cell.block{background:var(--block); cursor:default}
+.cell.word{background:var(--word)}
+.cell.sel{background:var(--sel)}
+.num{
+  position:absolute; top:1px; left:2px; line-height:1; pointer-events:none;
+  font-size:calc(var(--board) / 15 * .26); font-weight:500;
+}
+.ltr{
+  font-size:calc(var(--board) / 15 * .56); font-weight:500; line-height:1;
+  padding-bottom:calc(var(--board) / 15 * .09); pointer-events:none;
+}
+.cell.circle::after{
+  content:""; position:absolute; inset:1px; border:1px solid var(--circle); border-radius:50%; pointer-events:none;
+}
+.cell.wrong .ltr{color:var(--wrong)}
+.cell.wrong{
+  background-image:linear-gradient(to top left, transparent calc(50% - 1px), var(--wrong) calc(50% - 1px), var(--wrong) calc(50% + 1px), transparent calc(50% + 1px));
+}
+.cell.rev .ltr{color:var(--rev)}
+.cell.rev::before{
+  content:""; position:absolute; top:0; right:0; border-style:solid;
+  border-width:0 calc(var(--board) / 15 * .22) calc(var(--board) / 15 * .22) 0;
+  border-color:transparent var(--rev) transparent transparent; pointer-events:none;
+}
+
+.lists{display:flex; flex-direction:column; gap:10px; min-width:0}
+.list-wrap{background:var(--panel); border:1px solid var(--line); border-radius:8px; overflow:hidden}
+.lh{
+  display:grid; grid-template-columns:minmax(0,1.55fr) minmax(0,1fr); gap:12px; align-items:baseline;
+  padding:9px 12px; border-bottom:1px solid var(--line);
+}
+.lh h2{margin:0; font-size:.95rem; font-weight:700; font-family:Georgia,"Times New Roman",serif}
+.lh .ch{font-size:.8rem; color:var(--muted)}
+.list{
+  list-style:none; margin:0; padding:4px 0; overflow-y:auto; position:relative;
+  max-height:max(230px, calc(50vh - 80px));
+}
+.list li{
+  display:grid; grid-template-columns:minmax(0,1.55fr) minmax(0,1fr); gap:12px; align-items:start;
+  padding:6px 12px 6px 8px; cursor:pointer; border-left:4px solid transparent;
+}
+.list li .clue{
+  display:flex; gap:8px; font-size:.88rem; line-height:1.3; padding-top:5px;
+  font-family:Georgia,"Times New Roman",serif;
+}
+.list li .n{flex:none; min-width:1.7em; font-weight:700; font-family:system-ui,sans-serif}
+.list li:hover{background:var(--bg)}
+.list li.cross{background:var(--cross)}
+.list li.active{background:var(--word); border-left-color:var(--accent); color:#1c1f22}
+.list li.done .t{color:var(--muted); text-decoration:line-through; text-decoration-color:var(--line)}
+.list li.active.done .t{color:#1c1f22; text-decoration:none}
+.list li textarea{
+  width:100%; min-height:36px; resize:vertical; font:inherit; font-size:.8rem; line-height:1.3;
+  color:var(--ink); background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:4px 7px; cursor:text;
+}
+.list li.active textarea{background:#fff; color:#1c1f22}
+.list li textarea::placeholder{color:var(--muted); opacity:.75; font-size:.78rem}
+
+.finish{
+  background:var(--panel); border:2px solid var(--line); border-radius:8px; padding:8px 14px;
+  display:grid; grid-template-columns:auto auto minmax(0,1fr);
+  grid-template-areas:"title title title" "name btn note";
+  gap:8px 10px; align-items:center; min-width:0;
+}
+.finish h2{
+  grid-area:title; margin:0; font-family:Georgia,"Times New Roman",serif;
+  font-size:.98rem; line-height:1.25;
+}
+.finish input[type=text]{
+  grid-area:name; width:150px; max-width:100%; font:inherit; font-size:.88rem; color:var(--ink);
+  background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:9px 10px;
+}
+.btn.primary{
+  grid-area:btn; background:var(--accent); color:var(--accent-ink); border-color:var(--accent);
+  font-size:1rem; font-weight:700; padding:8px 20px; border-radius:8px; white-space:nowrap;
+}
+.btn.primary:hover{filter:brightness(1.08); border-color:var(--accent)}
+.finish .stat{grid-area:note; font-size:.74rem; line-height:1.3; color:var(--muted)}
+.finish.ready{border-color:var(--accent); animation:glow 1.7s ease-in-out infinite}
+.finish.saved{border-color:var(--accent); animation:none; box-shadow:none}
+@keyframes glow{
+  0%,100%{box-shadow:0 0 0 0 var(--glow), 0 0 10px 2px var(--glow)}
+  50%{box-shadow:0 0 0 5px transparent, 0 0 26px 8px var(--glow)}
+}
+@media (prefers-reduced-motion: reduce){
+  .finish.ready{animation:none; box-shadow:0 0 0 4px var(--glow)}
+}
+/* In the two-column layout the clue bar and the download panel share one fixed height,
+   so the Across box starts level with the top of the grid. */
+@media (min-width:1181px){
+  :root{--topH:88px}
+  .clue-bar, .finish{height:var(--topH)}
+  .clue-bar{margin-bottom:10px}
+}
+@media (max-width:760px){
+  .finish{grid-template-columns:1fr; grid-template-areas:"title" "name" "btn" "note"}
+  .finish input[type=text]{width:100%}
+  .btn.primary{width:100%}
+}
+
+.kb{display:none; margin-top:12px; gap:6px; grid-template-columns:1fr}
+.kb .row{display:flex; gap:5px; justify-content:center}
+.kb button{
+  flex:1 1 0; max-width:42px; height:46px; font:inherit; font-size:1.05rem; font-weight:600;
+  color:var(--ink); background:var(--panel); border:1px solid var(--line); border-radius:6px; cursor:pointer;
+}
+.kb button.wide{max-width:60px; flex:1.5 1 0}
+.kb button:active{background:var(--sel); color:#1c1f22}
+
+@media (pointer:coarse), (max-width:760px){ .kb{display:grid} }
+@media (max-width:1180px){
+  main{grid-template-columns:1fr; justify-items:center}
+  .lists{width:min(94vw, 780px)}
+  .list{max-height:420px}
+}
+@media (max-width:640px){
+  header{padding:10px 10px 6px}
+  main{padding:0 3vw 20px}
+  .clue-bar .text{font-size:.95rem}
+}
+@media (max-width:760px){
+  .lh{grid-template-columns:1fr; gap:2px}
+  .list li{grid-template-columns:minmax(0,1fr); gap:6px}
+  .list li textarea{min-height:36px}
+}
+@media (max-width:380px){
+  .list li .clue{font-size:.82rem}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Crossword</h1>
+  <div class="tools">
+    <div class="menu" id="menuCheck">
+      <button class="btn check" data-menu="menuCheck"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>Check</button>
+      <div class="drop">
+        <button data-act="check" data-scope="letter">Letter</button>
+        <button data-act="check" data-scope="word">Word</button>
+        <button data-act="check" data-scope="puzzle">Puzzle</button>
+      </div>
+    </div>
+    <div class="menu" id="menuReveal">
+      <button class="btn reveal" data-menu="menuReveal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20L14 10"/><path d="M18 3l1.2 2.8L22 7l-2.8 1.2L18 11l-1.2-2.8L14 7l2.8-1.2z" fill="currentColor" stroke-width="1.2"/><path d="M6 4v3M4.5 5.5h3" stroke-width="1.8"/></svg>Reveal</button>
+      <div class="drop">
+        <button data-act="reveal" data-scope="letter">Letter</button>
+        <button data-act="reveal" data-scope="word">Word</button>
+        <button data-act="reveal" data-scope="puzzle">Puzzle</button>
+      </div>
+    </div>
+    <button class="btn reset" id="resetBtn">Reset</button>
+  </div>
+</header>
+
+<main>
+  <section class="play">
+    <div class="clue-bar">
+      <button class="arrow" id="prevClue" aria-label="Previous clue">&#8249;</button>
+      <div class="label" id="barLabel"></div>
+      <div class="text" id="barText"></div>
+      <button class="arrow" id="nextClue" aria-label="Next clue">&#8250;</button>
+    </div>
+    <div class="board" id="board" role="grid" aria-label="Crossword grid"></div>
+    <div class="kb" id="kb"></div>
+  </section>
+  <section class="lists">
+    <div class="finish" id="finish" aria-live="polite">
+      <h2 id="finTitle">When you&rsquo;re done: download your comments file and send it to me, please!</h2>
+      <input type="text" id="tName" placeholder="Your name" autocomplete="off">
+      <button class="btn primary" id="dlBtn" type="button">Download feedback</button>
+      <span class="stat" id="fbStat">Your progress and comments stay saved as long as you keep this tab open, even if you close your computer</span>
+    </div>
+    <div class="list-wrap"><div class="lh"><h2>Across</h2><span class="ch">Comments (optional, but pls be brutally honest)</span></div><ul class="list" id="listA"></ul></div>
+    <div class="list-wrap"><div class="lh"><h2>Down</h2><span class="ch">Comments (optional, but pls be brutally honest)</span></div><ul class="list" id="listD"></ul></div>
+  </section>
+</main>
+
+
+<script>
+/* ---------- Puzzle data (edit here to use a different puzzle) ---------- */
+const PUZZLE = {"rows": ["ROTC#ABETS#AVID", "OTRA#RODEO#BOPS", "STOLEMONEY#ATOM", "YOULL#MANDATED#", "###ADE###OVER##", "CENTERSTAGE#IVF", "SPEARHEAD#SADIE", "PAIX#UNGAG#ALOE", "ACTII#SLIMEBALL", "NTH#CLEAREDAWAY", "##ECHO###NWT###", "#FRUITFUL#ITSOK", "FOOT#HEROINEARC", "EINE#TRAIN#RAGA", "BEER#ONLSD#YBOR"], "clues": {"A": {"1": "Alternative to West Point", "5": "Helps or encourages, particularly for a crime", "10": "Passionate", "14": "____ vez!", "15": "Sport that originally hails from cattle herding in Spain and Mexico", "16": "They may become earworm", "17": "If one “borrowed” cash from a parent’s wallet, a more honest description would be", "19": "A in A-bomb", "20": "_____ Be Back, song from a 2015 hit Broadway musical", "21": "Required", "23": "Suffix when added to a reptile, gives you a popular sports drink", "25": "Fried egg preference, with easy, medium or hard", "26": "In the limelight, or focus of attention", "32": "Treatment to encourage follicular growth in ovaries", "35": "Serve as the leader or driving force", "36": "Character who inspired American school dances with gender role reversal", "38": "Peace, in France", "39": "To release from censorship", "41": "Succulent that grows thick leaves in a rosette pattern", "42": "Part of Macbeth with the quote “Is this a dagger which I see before me”", "44": "A dishonest, despicable, or sleazy person", "46": "Placeholder for a general or arbitrary position in a math sequence", "47": "“I was still working on it!” might be a response if done too soon", "49": "Greek nymph cursed to only repeat others’ words", "51": "Descriptor used in online resale listing to indicate unused status", "52": "What 17-, 21-, 35-, and 44- have in common, or how a farmer may refer to a successful harvest", "56": "Reassurance one might provide after a small blunder", "60": "Rough height of a standard 2 liter soda bottle", "61": "Hero’s journey, but for Dorothy from Wizard of Oz", "63": "How one might introduce a woman, but not a man in German", "64": "Setting of a 2016 South Korean action-horror thriller directed by Yeon Sang-Ho", "65": "Type of music originating from India that shares roots with the words “red’ and “rado”", "66": "“____ me”, what one college student may say to another with arms outreached", "67": "Condition in which the Beatles wrote multiple of their songs - but not Lucy in the Sky with Diamonds", "68": "Historic neighborhood in Tampa, Florida"}, "D": {"1": "What your cheeks may be after a walk in the cold", "2": "Slightly altered name of character played by Tom Hanks in movie adaptation of “A Man Called Ove”", "3": "What one may drop if not cinched by a belt", "4": "Give up on taking the subway, say", "5": "To supply with, particularly weapons", "6": "First half of an alliterative economic cycle consisting of a growth period and sharp slowdown", "7": "Famous Disney character who proclaimed “No capes!”", "8": "Lead-in of TV show titles concerning wolves or titans", "9": "Plant-based product promoted by competitive eater Joey Chestnut", "10": "To go from heavy downpour to a light drizzle", "11": "Legislation that may require citizens to provide additional documentation", "12": "Apple product named after the smaller independent compartments of a spaceship", "13": "Standard reference guide used by psychiatrists to evaluate patients", "18": "A recognized leader or spiritual guide valued for maturity, wisdom and authority", "22": "Farewells, for a Roman", "24": "Traditional Chinese instrument with two strings", "26": "Where one could watch a filibuster", "27": "A promise made over text, say", "28": "Response to “Pancakes or Waffles?” for a celiac", "29": "Type of organs that detect internal or external stimuli", "30": "Mark a SoCal location in a social media post", "31": "Broadcast time reserved for commercials, for short", "33": "Midpoint between a violin and a cello", "34": "Touchy-_____", "37": "What a smoke detector needs", "40": "Feds, Men in black, etc.", "43": "One in Japanese", "45": "First name of astronomer that the Hubble Telescope is named after", "48": "Unwilling or reluctant", "50": "More aw-inducing", "52": "French delicacy, but without the force-feeding", "53": "Plants that reproduce through spores on the underside of the leaves", "54": "Geographic region encompassing parts of Russia and Kazakhstan", "55": "Matriarch of the Griffin family", "57": "Defunct Swedish car manufacturer", "58": "Pre-med prereq. often dreaded by bio and chem students", "59": "Chrysler car design introduced in 1981", "60": "Mo. that some call “wet”", "62": "The Pacers, on a scoreboard"}}, "circles": [[2, 3], [2, 4], [2, 5], [2, 6], [2, 7], [3, 9], [3, 10], [3, 11], [3, 12], [6, 1], [6, 2], [6, 3], [6, 4], [8, 7], [8, 8], [8, 9], [8, 10]], "title": "Crossword"};
+
+(function(){
+"use strict";
+const ROWS = PUZZLE.rows, N = ROWS.length;
+const circles = new Set(PUZZLE.circles.map(([r,c]) => r+","+c));
+const isWhite = (r,c) => r>=0 && c>=0 && r<N && c<N && ROWS[r][c] !== "#";
+
+/* ---------- Numbering and entries ---------- */
+const numbers = {};            // "r,c" -> number
+const entries = [];            // {dir,num,cells:[[r,c],...]}
+const entryAt = {A:{}, D:{}};  // dir -> "r,c" -> entry index
+let counter = 0;
+for (let r=0;r<N;r++) for (let c=0;c<N;c++){
+  if (!isWhite(r,c)) continue;
+  const startA = !isWhite(r,c-1) && isWhite(r,c+1);
+  const startD = !isWhite(r-1,c) && isWhite(r+1,c);
+  if (startA || startD) numbers[r+","+c] = ++counter;
+}
+for (const dir of ["A","D"]){
+  for (let r=0;r<N;r++) for (let c=0;c<N;c++){
+    if (!isWhite(r,c)) continue;
+    const start = dir==="A" ? (!isWhite(r,c-1) && isWhite(r,c+1)) : (!isWhite(r-1,c) && isWhite(r+1,c));
+    if (!start) continue;
+    const cells=[]; let rr=r, cc=c;
+    while (isWhite(rr,cc)){ cells.push([rr,cc]); dir==="A" ? cc++ : rr++; }
+    const idx = entries.length;
+    entries.push({dir, num:numbers[r+","+c], cells});
+    cells.forEach(([a,b]) => entryAt[dir][a+","+b] = idx);
+  }
+}
+// Order for Tab navigation: all Across by number, then all Down by number
+const order = entries.map((e,i)=>i).sort((a,b)=>{
+  const A=entries[a], B=entries[b];
+  if (A.dir!==B.dir) return A.dir==="A" ? -1 : 1;
+  return A.num-B.num;
+});
+
+/* ---------- State ---------- */
+const solution = ROWS.map(row => row.split(""));
+const grid = ROWS.map(row => row.split("").map(ch => ({v:"", wrong:false, rev:false})));
+let sel = {r:0, c:0}, dir = "A";
+const comments = {};          // "5A" -> text
+const meta = {name:""};
+
+/* ---------- Persistence (safe on file://) ---------- */
+let memStore = null;
+const storeKey = "crossword-progress:" + ROWS.join("").replace(/#/g,"").slice(0,60) + ":" + ROWS.join("").length;
+function save(){
+  const data = JSON.stringify({
+    v: grid.map(row => row.map(x => x.v || ".").join("")).join(""),
+    rev: grid.map(row => row.map(x => x.rev ? "1":"0").join("")).join(""),
+    r: sel.r, c: sel.c, dir,
+    comments, name: meta.name
+  });
+  memStore = data;
+  try { localStorage.setItem(storeKey, data); } catch(e){}
+}
+function load(){
+  let raw = null;
+  try { raw = localStorage.getItem(storeKey); } catch(e){}
+  if (!raw) raw = memStore;
+  if (!raw) return;
+  try {
+    const d = JSON.parse(raw);
+    for (let r=0;r<N;r++) for (let c=0;c<N;c++){
+      const ch = d.v[r*N+c];
+      if (isWhite(r,c)){
+        grid[r][c].v = (ch && ch !== ".") ? ch : "";
+        grid[r][c].rev = d.rev[r*N+c] === "1";
+      }
+    }
+    if (isWhite(d.r,d.c)){ sel = {r:d.r, c:d.c}; dir = d.dir === "D" ? "D" : "A"; }
+    if (d.comments) Object.assign(comments, d.comments);
+    meta.name = d.name || "";
+  } catch(e){}
+}
+
+/* ---------- Build DOM ---------- */
+const boardEl = document.getElementById("board");
+boardEl.style.setProperty("--n", N);
+const cellEls = [];
+for (let r=0;r<N;r++){
+  cellEls.push([]);
+  for (let c=0;c<N;c++){
+    const el = document.createElement("div");
+    el.className = "cell" + (isWhite(r,c) ? "" : " block") + (circles.has(r+","+c) ? " circle" : "");
+    el.dataset.r = r; el.dataset.c = c;
+    if (isWhite(r,c)){
+      el.setAttribute("role","gridcell");
+      const n = numbers[r+","+c];
+      if (n){ const s=document.createElement("span"); s.className="num"; s.textContent=n; el.appendChild(s); }
+      const l=document.createElement("span"); l.className="ltr"; el.appendChild(l);
+    }
+    boardEl.appendChild(el);
+    cellEls[r].push(el);
+  }
+}
+
+const clueText = (d,n) => (PUZZLE.clues[d] && PUZZLE.clues[d][n]) || "(no clue)";
+const listEls = {A:document.getElementById("listA"), D:document.getElementById("listD")};
+const liEls = {};   // entry index -> li
+const taEls = {};   // entry index -> comment textarea
+entries.forEach((e,i)=>{
+  const li=document.createElement("li");
+  const clue=document.createElement("div"); clue.className="clue";
+  const n=document.createElement("span"); n.className="n"; n.textContent=e.num;
+  const t=document.createElement("span"); t.className="t"; t.textContent=clueText(e.dir,e.num);
+  clue.append(n,t);
+  const ta=document.createElement("textarea");
+  ta.rows=1; ta.placeholder="too easy, too hard, makes no sense, etc...";
+  ta.setAttribute("aria-label","Comment on "+e.num+e.dir);
+  ta.addEventListener("focus",()=>{ if (currentEntryIndex()!==i) gotoEntry(i); });
+  ta.addEventListener("input",()=>{ comments[e.num+e.dir]=ta.value; save(); unsave(); });
+  li.append(clue,ta);
+  li.addEventListener("click",ev=>{ if (ev.target!==ta) gotoEntry(i); });
+  listEls[e.dir].appendChild(li);
+  liEls[i]=li; taEls[i]=ta;
+});
+
+/* ---------- Helpers ---------- */
+function currentEntryIndex(){
+  let i = entryAt[dir][sel.r+","+sel.c];
+  if (i === undefined){ dir = dir==="A" ? "D" : "A"; i = entryAt[dir][sel.r+","+sel.c]; }
+  return i;
+}
+function firstEmptyOrFirst(e){
+  for (const [r,c] of e.cells) if (!grid[r][c].v) return [r,c];
+  return e.cells[0];
+}
+function gotoEntry(i){
+  const e = entries[i];
+  dir = e.dir;
+  const [r,c] = firstEmptyOrFirst(e);
+  sel = {r,c};
+  render(); save();
+}
+function stepClue(delta){
+  const cur = currentEntryIndex();
+  const pos = order.indexOf(cur);
+  gotoEntry(order[(pos + delta + order.length) % order.length]);
+}
+function select(r,c){
+  if (!isWhite(r,c)) return;
+  if (sel.r===r && sel.c===c){
+    const other = dir==="A" ? "D" : "A";
+    if (entryAt[other][r+","+c] !== undefined) dir = other;
+  } else {
+    sel = {r,c};
+    if (entryAt[dir][r+","+c] === undefined) dir = dir==="A" ? "D" : "A";
+  }
+  render(); save();
+}
+
+/* ---------- Finish banner: glow and scroll when the grid is complete ---------- */
+const FIN_TITLE = "When you\u2019re done: download your comments file and send it to me, please!", FIN_READY = "You finished! Download your comments file and send it to me, please!";
+let wasComplete = false, firstRender = true;
+function unsave(){
+  const fin = document.getElementById("finish");
+  if (!fin.classList.contains("saved")) return;
+  fin.classList.remove("saved");
+  document.getElementById("finTitle").textContent = wasComplete ? FIN_READY : FIN_TITLE;
+  if (wasComplete) fin.classList.add("ready");
+}
+function puzzleComplete(){
+  for (let r=0;r<N;r++) for (let c=0;c<N;c++)
+    if (isWhite(r,c) && grid[r][c].v !== solution[r][c]) return false;
+  return true;
+}
+function updateFinish(){
+  const fin = document.getElementById("finish");
+  const done = puzzleComplete();
+  if (done && !wasComplete){
+    fin.classList.remove("saved");
+    fin.classList.add("ready");
+    document.getElementById("finTitle").textContent = FIN_READY;
+    if (!firstRender){
+      const calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      setTimeout(()=>fin.scrollIntoView({behavior: calm ? "auto" : "smooth", block:"nearest"}), 450);
+    }
+  } else if (!done && wasComplete){
+    fin.classList.remove("ready");
+    if (!fin.classList.contains("saved")) document.getElementById("finTitle").textContent = FIN_TITLE;
+  }
+  wasComplete = done; firstRender = false;
+}
+
+/* ---------- Render ---------- */
+function render(){
+  const ci = currentEntryIndex();
+  const cur = entries[ci];
+  const inWord = new Set(cur.cells.map(([r,c])=>r+","+c));
+  // crossing entry (for list highlight)
+  const otherDir = dir==="A" ? "D" : "A";
+  const crossIdx = entryAt[otherDir][sel.r+","+sel.c];
+
+  for (let r=0;r<N;r++) for (let c=0;c<N;c++){
+    if (!isWhite(r,c)) continue;
+    const el = cellEls[r][c], g = grid[r][c];
+    el.classList.toggle("sel", r===sel.r && c===sel.c);
+    el.classList.toggle("word", inWord.has(r+","+c) && !(r===sel.r && c===sel.c));
+    el.classList.toggle("wrong", g.wrong);
+    el.classList.toggle("rev", g.rev);
+    el.querySelector(".ltr").textContent = g.v;
+  }
+
+  document.getElementById("barLabel").textContent = cur.num + (cur.dir==="A" ? "A" : "D");
+  document.getElementById("barText").textContent = clueText(cur.dir, cur.num);
+
+  entries.forEach((e,i)=>{
+    const li = liEls[i];
+    li.classList.toggle("active", i===ci);
+    li.classList.toggle("cross", i===crossIdx);
+    li.classList.toggle("done", e.cells.every(([r,c])=>grid[r][c].v));
+  });
+  updateFinish();
+  keepVisible(liEls[ci]);
+  if (crossIdx !== undefined) keepVisible(liEls[crossIdx]);
+}
+function keepVisible(li){
+  const list = li.parentElement;
+  const top = li.offsetTop, bottom = top + li.offsetHeight;
+  if (top < list.scrollTop) list.scrollTop = top - 4;
+  else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight + 4;
+}
+
+/* ---------- Editing ---------- */
+function cellsOfCurrentWord(){ return entries[currentEntryIndex()].cells; }
+function typeLetter(ch){
+  const g = grid[sel.r][sel.c];
+  g.v = ch; g.wrong = false; g.rev = false;
+  const cells = cellsOfCurrentWord();
+  const pos = cells.findIndex(([r,c])=>r===sel.r && c===sel.c);
+  if (pos < cells.length-1){ sel = {r:cells[pos+1][0], c:cells[pos+1][1]}; }
+  render(); save();
+}
+function backspace(){
+  const g = grid[sel.r][sel.c];
+  if (g.v){ g.v=""; g.wrong=false; g.rev=false; }
+  else {
+    const cells = cellsOfCurrentWord();
+    const pos = cells.findIndex(([r,c])=>r===sel.r && c===sel.c);
+    if (pos > 0){
+      sel = {r:cells[pos-1][0], c:cells[pos-1][1]};
+      const p = grid[sel.r][sel.c]; p.v=""; p.wrong=false; p.rev=false;
+    }
+  }
+  render(); save();
+}
+function arrow(dr,dc){
+  const wantDir = dr!==0 ? "D" : "A";
+  if (wantDir !== dir){
+    if (entryAt[wantDir][sel.r+","+sel.c] !== undefined){ dir = wantDir; render(); save(); }
+    return;
+  }
+  let r=sel.r+dr, c=sel.c+dc;
+  while (r>=0 && c>=0 && r<N && c<N && !isWhite(r,c)){ r+=dr; c+=dc; }
+  if (isWhite(r,c)){
+    sel = {r,c};
+    if (entryAt[dir][r+","+c] === undefined) dir = dir==="A" ? "D" : "A";
+    render(); save();
+  }
+}
+
+/* ---------- Check / Reveal ---------- */
+function scopeCells(scope){
+  if (scope==="letter") return [[sel.r, sel.c]];
+  if (scope==="word") return cellsOfCurrentWord();
+  const all=[]; for (let r=0;r<N;r++) for (let c=0;c<N;c++) if (isWhite(r,c)) all.push([r,c]);
+  return all;
+}
+function doCheck(scope){
+  scopeCells(scope).forEach(([r,c])=>{
+    const g=grid[r][c];
+    if (g.v && g.v !== solution[r][c]) g.wrong = true;
+  });
+  render(); save();
+}
+function doReveal(scope){
+  scopeCells(scope).forEach(([r,c])=>{
+    const g=grid[r][c];
+    if (g.v !== solution[r][c] || g.wrong){ g.v = solution[r][c]; g.rev = true; }
+    g.wrong = false;
+  });
+  render(); save();
+}
+function resetAll(){
+  if (!window.confirm("Clear all your answers and start over? Your comments will be kept.")) return;
+  grid.forEach(row=>row.forEach(g=>{g.v="";g.wrong=false;g.rev=false;}));
+  sel = firstCell(); dir = "A";
+  render(); save();
+}
+function firstCell(){
+  for (let r=0;r<N;r++) for (let c=0;c<N;c++) if (isWhite(r,c)) return {r,c};
+}
+
+/* ---------- Feedback ---------- */
+const nameEl = document.getElementById("tName");
+function commentedCount(){ return Object.values(comments).filter(x => x.trim()).length; }
+nameEl.addEventListener("input", ()=>{ meta.name = nameEl.value; save(); unsave(); });
+
+function answerOf(e){ return e.cells.map(([r,c])=>solution[r][c]).join(""); }
+function buildFeedbackText(){
+  const nl = "\r\n", out = [];
+  out.push("CROSSWORD FEEDBACK");
+  out.push("Tester: " + (meta.name.trim() || "(no name given)"));
+  out.push("Date: " + new Date().toLocaleString());
+  out.push("");
+  out.push("CLUE COMMENTS");
+  let any = false;
+  order.forEach(i=>{
+    const e = entries[i], key = e.num + e.dir, text = (comments[key] || "").trim();
+    if (!text) return;
+    any = true;
+    out.push("");
+    out.push(key + "  " + answerOf(e));
+    out.push("Clue: " + clueText(e.dir, e.num));
+    out.push("Comment: " + text.replace(/\r?\n/g, " "));
+  });
+  if (!any) out.push("", "(none)");
+  return out.join(nl) + nl;
+}
+document.getElementById("dlBtn").addEventListener("click", ()=>{
+  const text = buildFeedbackText();
+  const who = (meta.name.trim() || "tester").replace(/[^a-z0-9]+/gi,"-").replace(/^-|-$/g,"").toLowerCase() || "tester";
+  const blob = new Blob([text], {type:"text/plain;charset=utf-8"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = "crossword-feedback-" + who + ".txt";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url), 1000);
+  const fin = document.getElementById("finish");
+  fin.classList.remove("ready"); fin.classList.add("saved");
+  document.getElementById("finTitle").textContent = "Saved! Please send " + a.download + " to me.";
+});
+
+/* ---------- Events ---------- */
+// Clicking anywhere outside the text boxes hands the keyboard back to the puzzle
+document.addEventListener("pointerdown", e=>{
+  const a = document.activeElement;
+  if (a && (a.tagName==="TEXTAREA" || a.tagName==="INPUT") && !e.target.closest("textarea, input, summary, label")) a.blur();
+}, true);
+boardEl.addEventListener("mousedown", e=>{
+  const el = e.target.closest(".cell");
+  if (!el || el.classList.contains("block")) return;
+  e.preventDefault();
+  select(+el.dataset.r, +el.dataset.c);
+});
+document.getElementById("prevClue").addEventListener("click",()=>stepClue(-1));
+document.getElementById("nextClue").addEventListener("click",()=>stepClue(1));
+document.getElementById("resetBtn").addEventListener("click",resetAll);
+
+function closeMenus(){ document.querySelectorAll(".menu.open").forEach(m=>m.classList.remove("open")); }
+document.querySelectorAll("[data-menu]").forEach(b=>{
+  b.addEventListener("mousedown",e=>e.preventDefault());
+  b.addEventListener("click",e=>{
+    e.stopPropagation();
+    const m = document.getElementById(b.dataset.menu);
+    const was = m.classList.contains("open");
+    closeMenus();
+    if (!was) m.classList.add("open");
+  });
+});
+document.querySelectorAll(".drop button").forEach(b=>{
+  b.addEventListener("mousedown",e=>e.preventDefault());
+  b.addEventListener("click",()=>{
+    closeMenus();
+    if (b.dataset.act==="check") doCheck(b.dataset.scope);
+    else {
+      if (b.dataset.scope==="puzzle" && !window.confirm("Reveal the whole puzzle?")) return;
+      doReveal(b.dataset.scope);
+    }
+  });
+});
+document.addEventListener("click",closeMenus);
+document.querySelectorAll(".btn, .arrow").forEach(b=>b.addEventListener("mousedown",e=>e.preventDefault()));
+
+document.addEventListener("keydown", e=>{
+  const tag = e.target && e.target.tagName;
+  if (tag === "TEXTAREA" || tag === "INPUT") return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key;
+  if (k.length===1 && /[a-zA-Z]/.test(k)){ e.preventDefault(); typeLetter(k.toUpperCase()); return; }
+  switch(k){
+    case "Backspace": case "Delete": e.preventDefault(); backspace(); break;
+    case "ArrowLeft":  e.preventDefault(); arrow(0,-1); break;
+    case "ArrowRight": e.preventDefault(); arrow(0,1); break;
+    case "ArrowUp":    e.preventDefault(); arrow(-1,0); break;
+    case "ArrowDown":  e.preventDefault(); arrow(1,0); break;
+    case " ":          e.preventDefault(); select(sel.r, sel.c); break;
+    case "Tab": case "Enter": e.preventDefault(); stepClue(e.shiftKey ? -1 : 1); break;
+    case "Escape": closeMenus(); break;
+  }
+});
+
+/* ---------- On-screen keyboard ---------- */
+const kb = document.getElementById("kb");
+["QWERTYUIOP","ASDFGHJKL","ZXCVBNM"].forEach((letters,i)=>{
+  const row=document.createElement("div"); row.className="row";
+  letters.split("").forEach(ch=>{
+    const b=document.createElement("button"); b.type="button"; b.textContent=ch; b.dataset.key=ch; row.appendChild(b);
+  });
+  if (i===2){
+    const b=document.createElement("button"); b.type="button"; b.className="wide"; b.textContent="\u232B"; b.dataset.key="BACK";
+    b.setAttribute("aria-label","Backspace"); row.appendChild(b);
+  }
+  kb.appendChild(row);
+});
+kb.addEventListener("pointerdown", e=>{
+  const b = e.target.closest("button"); if (!b) return;
+  e.preventDefault();
+  if (b.dataset.key==="BACK") backspace(); else typeLetter(b.dataset.key);
+});
+
+/* ---------- Init ---------- */
+if (PUZZLE.title) { document.getElementById("title").textContent = PUZZLE.title; document.title = PUZZLE.title; }
+sel = firstCell();
+load();
+nameEl.value = meta.name;
+entries.forEach((e,i)=>{ taEls[i].value = comments[e.num+e.dir] || ""; });
+render();
+})();
+</script>
+</body>
+</html>
