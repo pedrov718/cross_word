@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Archive, Check, Copy, Download, Plus, RotateCcw, Send, ShieldCheck, Sparkles } from "lucide-react";
 import { api } from "../lib/api";
+import { OnScreenKeyboard } from "./OnScreenKeyboard";
 import {
   buildFeedbackText,
   compilePuzzle,
@@ -811,7 +812,13 @@ export const CrosswordPlayer: React.FC = () => {
 
       <main className="cw-main">
         <section className="play">
-          <div className="clue-bar">
+          <div
+            className="clue-bar"
+            onClick={(e) => {
+              if ((e.target as HTMLElement).closest("button")) return;
+              selectCell(sel.r, sel.c);
+            }}
+          >
             <button
               className="arrow"
               type="button"
@@ -885,6 +892,9 @@ export const CrosswordPlayer: React.FC = () => {
                     onMouseDown={(e) => {
                       if (!white) return;
                       e.preventDefault();
+                    }}
+                    onClick={() => {
+                      if (!white) return;
                       selectCell(r, c);
                     }}
                   >
@@ -896,37 +906,7 @@ export const CrosswordPlayer: React.FC = () => {
             )}
           </div>
 
-          <div className="kb">
-            {["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"].map((letters, rowIdx) => (
-              <div className="row" key={letters}>
-                {letters.split("").map((ch) => (
-                  <button
-                    key={ch}
-                    type="button"
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      typeLetter(ch);
-                    }}
-                  >
-                    {ch}
-                  </button>
-                ))}
-                {rowIdx === 2 && (
-                  <button
-                    type="button"
-                    className="wide"
-                    aria-label="Backspace"
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      handleBackspace();
-                    }}
-                  >
-                    &#9003;
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
+          <OnScreenKeyboard onLetter={typeLetter} onBackspace={handleBackspace} />
         </section>
 
         <section className="lists">

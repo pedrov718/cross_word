@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Circle, Grid, Save, Send, Square, Upload, X } from "lucide-react";
 import { api } from "../lib/api";
+import { OnScreenKeyboard } from "./OnScreenKeyboard";
 import { compilePuzzle, getEntryAnswer, validatePuzzleData } from "../../../shared/crossword";
 import type { Direction, PuzzleData, PuzzleRecord } from "../../../shared/types";
 
@@ -189,13 +190,10 @@ export const CrosswordBuilder: React.FC<CrosswordBuilderProps> = ({
     [n, rows]
   );
 
-  const handleGridKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    const k = e.key;
-    if (k.length === 1 && /[a-zA-Z]/.test(k)) {
-      e.preventDefault();
+  const typeBuilderLetter = useCallback(
+    (ch: string) => {
       if (rows[sel.r][sel.c] === "#") return;
-      setCellChar(sel.r, sel.c, k.toUpperCase());
+      setCellChar(sel.r, sel.c, ch);
       const dr = dir === "D" ? 1 : 0;
       const dc = dir === "A" ? 1 : 0;
       const nr = sel.r + dr;
@@ -203,6 +201,31 @@ export const CrosswordBuilder: React.FC<CrosswordBuilderProps> = ({
       if (nr < n && nc < n && rows[nr][nc] !== "#") {
         setSel({ r: nr, c: nc });
       }
+    },
+    [rows, sel.r, sel.c, setCellChar, dir, n]
+  );
+
+  const handleBuilderBackspace = useCallback(() => {
+    if (rows[sel.r][sel.c] !== "." && rows[sel.r][sel.c] !== "#") {
+      setCellChar(sel.r, sel.c, ".");
+      return;
+    }
+    const dr = dir === "D" ? -1 : 0;
+    const dc = dir === "A" ? -1 : 0;
+    const pr = sel.r + dr;
+    const pc = sel.c + dc;
+    if (pr >= 0 && pc >= 0 && rows[pr][pc] !== "#") {
+      setSel({ r: pr, c: pc });
+      setCellChar(pr, pc, ".");
+    }
+  }, [rows, sel.r, sel.c, setCellChar, dir]);
+
+  const handleGridKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key;
+    if (k.length === 1 && /[a-zA-Z]/.test(k)) {
+      e.preventDefault();
+      typeBuilderLetter(k.toUpperCase());
       return;
     }
 
@@ -216,18 +239,7 @@ export const CrosswordBuilder: React.FC<CrosswordBuilderProps> = ({
       case "Backspace":
       case "Delete":
         e.preventDefault();
-        if (rows[sel.r][sel.c] !== "." && rows[sel.r][sel.c] !== "#") {
-          setCellChar(sel.r, sel.c, ".");
-        } else {
-          const dr = dir === "D" ? -1 : 0;
-          const dc = dir === "A" ? -1 : 0;
-          const pr = sel.r + dr;
-          const pc = sel.c + dc;
-          if (pr >= 0 && pc >= 0 && rows[pr][pc] !== "#") {
-            setSel({ r: pr, c: pc });
-            setCellChar(pr, pc, ".");
-          }
-        }
+        handleBuilderBackspace();
         break;
       case "ArrowLeft":
         e.preventDefault();
@@ -485,7 +497,7 @@ export const CrosswordBuilder: React.FC<CrosswordBuilderProps> = ({
       {error && <p className="msg-err">{error}</p>}
 
       <div className="builder-workspace">
-        <div>
+        <div className="builder-grid-col">
           <div
             ref={gridContainerRef}
             tabIndex={0}
@@ -520,7 +532,9 @@ export const CrosswordBuilder: React.FC<CrosswordBuilderProps> = ({
                     className={cls}
                     onMouseDown={(e) => {
                       e.preventDefault();
-                      gridContainerRef.current?.focus();
+                    }}
+                    onClick={(e) => {
+                      gridContainerRef.current?.focus({ preventScroll: true });
                       if (tool === "block" || e.altKey) {
                         toggleBlockAt(r, c);
                         setSel({ r, c });
@@ -545,6 +559,12 @@ export const CrosswordBuilder: React.FC<CrosswordBuilderProps> = ({
               })
             )}
           </div>
+          <OnScreenKeyboard
+            className="builder-kb"
+            onLetter={typeBuilderLetter}
+            onBackspace={handleBuilderBackspace}
+            onToggleBlock={() => toggleBlockAt(sel.r, sel.c)}
+          />
         </div>
 
         <div className="builder-clues-col">
@@ -573,8 +593,7 @@ export const CrosswordBuilder: React.FC<CrosswordBuilderProps> = ({
                     return (
                       <li
                         key={`${entry.num}${dirKey}`}
-                        className={isEntryActive ? "active" : ""}
-                        style={{ gridTemplateColumns: "auto minmax(72px, auto) minmax(0, 1fr)", gap: 8, alignItems: "center" }}
+                        className={`builder-clue-row${isEntryActive ? " active" : ""}`}
                         onClick={() => {
                           setDir(dirKey);
                           const [r, c] = entry.cells[0];
@@ -582,13 +601,12 @@ export const CrosswordBuilder: React.FC<CrosswordBuilderProps> = ({
                         }}
                       >
                         <span className="n">{entry.num}</span>
-                        <span className="comment-answer" style={{ fontSize: "0.75rem" }}>
+                        <span className="comment-answer builder-clue-answer">
                           {answer}
                         </span>
                         <input
                           type="text"
-                          className="input"
-                          style={{ padding: "5px 8px", fontSize: "0.84rem" }}
+                          className="input builder-clue-input"
                           placeholder={`Clue for ${entry.num}${dirKey}...`}
                           value={map[numStr] ?? ""}
                           onFocus={() => {

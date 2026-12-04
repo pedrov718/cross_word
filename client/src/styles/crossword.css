@@ -48,6 +48,7 @@
 html,
 body {
   margin: 0;
+  overflow-x: clip;
 }
 
 body {
@@ -120,6 +121,8 @@ a {
   align-items: center;
   gap: 6px;
   text-decoration: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .btn:hover {
@@ -193,9 +196,9 @@ a {
 .drop {
   display: none;
   position: absolute;
-  z-index: 15;
+  z-index: 20;
   top: calc(100% + 4px);
-  right: 0;
+  left: 0;
   min-width: 140px;
   background: var(--panel);
   border: 1px solid var(--line);
@@ -312,6 +315,7 @@ a {
   gap: 1px;
   user-select: none;
   -webkit-user-select: none;
+  touch-action: manipulation;
 }
 
 .cell {
@@ -325,6 +329,8 @@ a {
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .cell.block {
@@ -672,6 +678,13 @@ a {
   margin-top: 12px;
   gap: 6px;
   grid-template-columns: 1fr;
+  width: 100%;
+  touch-action: manipulation;
+}
+
+.builder-kb {
+  width: var(--board);
+  max-width: 100%;
 }
 
 .kb .row {
@@ -682,8 +695,10 @@ a {
 
 .kb button {
   flex: 1 1 0;
+  min-width: 0;
   max-width: 42px;
   height: 46px;
+  padding: 0;
   font: inherit;
   font-size: 1.05rem;
   font-weight: 600;
@@ -692,11 +707,20 @@ a {
   border: 1px solid var(--line);
   border-radius: 6px;
   cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .kb button.wide {
   max-width: 60px;
   flex: 1.5 1 0;
+}
+
+.kb button.util {
+  background: var(--bg);
+  font-weight: 700;
 }
 
 .kb button:active {
@@ -707,6 +731,14 @@ a {
 @media (pointer: coarse), (max-width: 760px) {
   .kb {
     display: grid;
+  }
+  .input,
+  .textarea-full,
+  .puzzle-select,
+  .finish input[type="text"],
+  .list li textarea,
+  .builder-clue-input {
+    font-size: 16px;
   }
 }
 
@@ -724,6 +756,16 @@ a {
 }
 
 @media (max-width: 760px) {
+  .clue-bar {
+    position: sticky;
+    top: 4px;
+    z-index: 12;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.14);
+  }
+  .clue-bar .arrow {
+    width: 38px;
+    height: 38px;
+  }
   .lh {
     grid-template-columns: 1fr;
     gap: 2px;
@@ -739,14 +781,62 @@ a {
 }
 
 @media (max-width: 640px) {
+  :root {
+    --board: min(96vw, 450px);
+  }
   .cw-header {
-    padding: 10px 10px 6px;
+    padding: 8px 10px 6px;
+    gap: 8px;
+  }
+  .cw-header h1 {
+    font-size: 1.15rem;
+    margin: 0;
+  }
+  .cw-header-left,
+  .cw-header-right {
+    width: 100%;
+    gap: 6px;
+  }
+  .cw-header .btn,
+  .cw-header .timer-pill {
+    padding: 6px 9px;
+    font-size: 0.82rem;
+    min-height: 36px;
+  }
+  .cw-header .puzzle-select {
+    padding: 6px 9px;
+    font-size: 16px;
+    min-height: 36px;
+    max-width: 100%;
   }
   .cw-main {
-    padding: 0 3vw 20px;
+    padding: 0 2vw 20px;
+    gap: 14px;
+  }
+  .lists {
+    width: 100%;
+  }
+  .list {
+    max-height: 320px;
+  }
+  .clue-bar {
+    min-height: 50px;
+    padding: 6px 8px;
+    gap: 8px;
   }
   .clue-bar .text {
     font-size: 0.95rem;
+  }
+  .kb {
+    margin-top: 8px;
+    gap: 4px;
+  }
+  .kb .row {
+    gap: 4px;
+  }
+  .kb button {
+    height: 42px;
+    font-size: 0.98rem;
   }
 }
 
@@ -955,6 +1045,7 @@ a {
   flex-wrap: wrap;
   font-size: 0.84rem;
   margin-bottom: 4px;
+  overflow-wrap: anywhere;
 }
 
 .comment-key {
@@ -978,6 +1069,7 @@ a {
 .comment-body {
   font-size: 0.9rem;
   line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .msg-err {
@@ -1084,6 +1176,17 @@ a {
   align-items: start;
 }
 
+.builder-grid-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 100%;
+}
+
+.builder-board {
+  max-width: 100%;
+}
+
 .builder-board:focus {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -1098,6 +1201,22 @@ a {
 
 .builder-clue-list {
   max-height: 290px;
+}
+
+.list li.builder-clue-row {
+  grid-template-columns: auto minmax(72px, auto) minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+
+.builder-clue-answer {
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.builder-clue-input {
+  padding: 5px 8px;
+  font-size: 0.84rem;
 }
 
 .builder-footer {
@@ -1117,5 +1236,53 @@ a {
   }
   .builder-clues-col {
     width: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .portal-wrap {
+    padding: 12px 10px 32px;
+  }
+  .portal-wrap > .card {
+    padding: 12px;
+  }
+  .portal-header h1 {
+    font-size: 1.25rem;
+  }
+  .auth-card {
+    margin: 16px auto;
+  }
+  .stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .filter-bar > * {
+    flex: 1 1 100%;
+    max-width: none !important;
+  }
+  .builder-workspace {
+    --board: min(calc(100vw - 48px), 450px);
+    gap: 14px;
+  }
+  .builder-meta-row .field,
+  .builder-meta-row .puzzle-select {
+    flex: 1 1 100% !important;
+    width: 100%;
+  }
+  .list li.builder-clue-row {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 6px 8px;
+  }
+  .list li.builder-clue-row .builder-clue-input {
+    grid-column: 1 / -1;
+    padding: 8px 10px;
+    font-size: 16px;
+  }
+  .builder-footer {
+    justify-content: stretch;
+  }
+  .builder-footer .btn {
+    flex: 1 1 100%;
+    justify-content: center;
   }
 }
