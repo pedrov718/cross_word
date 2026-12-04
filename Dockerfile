@@ -2,7 +2,7 @@ FROM node:24-slim AS builder
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
-COPY tsconfig.json tsconfig.server.json ./
+COPY tsconfig.json tsconfig.server.json neon.ts ./
 COPY shared ./shared
 COPY server ./server
 COPY client ./client
