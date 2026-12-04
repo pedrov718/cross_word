@@ -1,6 +1,6 @@
 import { Router } from "express";
-import type { DatabaseSync } from "node:sqlite";
 import { getAuthenticatedOwner, requireOwner } from "../auth.js";
+import type { DbClient } from "../db.js";
 import { createRateLimiter } from "../middleware/rateLimit.js";
 import { compilePuzzle, getClueText, getEntryAnswer } from "../../shared/crossword.js";
 import type { ClueCommentRecord, FeedbackSubmissionRecord, PuzzleData } from "../../shared/types.js";
@@ -31,7 +31,18 @@ interface SubmissionDbRow {
   created_at: string;
 }
 
-export function createFeedbackRouter(db: DatabaseSync): Router {
+interface CommentDbRow {
+  id: number;
+  submission_id: number;
+  clue_key: string;
+  dir: "A" | "D";
+  num: number;
+  answer: string;
+  clue_text: string;
+  comment: string;
+}
+
+export function createFeedbackRouter(db: DbClient): Router {
   const router = Router();
   const guard = requireOwner(db);
   const feedbackLimiter = createRateLimiter({
@@ -41,17 +52,18 @@ export function createFeedbackRouter(db: DatabaseSync): Router {
   });
 
   // Public: submit playtest feedback for a puzzle
-  router.post("/puzzles/:slug/feedback", feedbackLimiter, (req, res) => {
+  router.post("/puzzles/:slug/feedback", feedbackLimiter, async (req, res) => {
     const slug = String(req.params.slug ?? "");
-    const puzzleRow = db
-      .prepare("SELECT id, slug, title, rows_json, clues_json, circles_json, is_public FROM puzzles WHERE slug = ?")
-      .get(slug) as PuzzleDbRow | undefined;
+    const puzzleRow = await db.get<PuzzleDbRow>(
+      "SELECT id, slug, title, rows_json, clues_json, circles_json, is_public FROM puzzles WHERE slug = ?",
+      [slug]
+    );
 
     if (!puzzleRow) {
       res.status(404).json({ error: "Puzzle not found." });
       return;
     }
-    if (!puzzleRow.is_public && !getAuthenticatedOwner(db, req)) {
+    if (!puzzleRow.is_public && !(await getAuthenticatedOwner(db, req))) {
       res.status(404).json({ error: "Puzzle not found." });
       return;
     }
@@ -107,21 +119,19 @@ export function createFeedbackRouter(db: DatabaseSync): Router {
     }
 
     if (commentRows.length === 0 && !overallNotes && !completed) {
-      res.status(400).json({ error: "Add at least one clue comment, overall note, or complete the puzzle before submitting." });
+      res.status(400).json({
+        error: "Add at least one clue comment, overall note, or complete the puzzle before submitting.",
+      });
       return;
     }
 
     const now = new Date().toISOString();
-    let submissionId = 0;
-
-    db.exec("BEGIN");
-    try {
-      const subRes = db
-        .prepare(
-          `INSERT INTO submissions (puzzle_id, tester_name, overall_notes, completed, elapsed_seconds, checks_used, reveals_used, grid_letters, reviewed, owner_notes, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?)`
-        )
-        .run(
+    const submissionId = await db.transaction(async (tx) => {
+      const inserted = await tx.get<{ id: number }>(
+        `INSERT INTO submissions (puzzle_id, tester_name, overall_notes, completed, elapsed_seconds, checks_used, reveals_used, grid_letters, reviewed, owner_notes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?)
+         RETURNING id`,
+        [
           puzzleRow.id,
           testerName,
           overallNotes,
@@ -130,22 +140,19 @@ export function createFeedbackRouter(db: DatabaseSync): Router {
           checksUsed,
           revealsUsed,
           gridLetters,
-          now
-        );
-      submissionId = Number(subRes.lastInsertRowid);
-
-      const insertComment = db.prepare(
-        `INSERT INTO clue_comments (submission_id, clue_key, dir, num, answer, clue_text, comment)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
+          now,
+        ]
       );
+      const id = Number(inserted?.id ?? 0);
       for (const c of commentRows) {
-        insertComment.run(submissionId, c.clueKey, c.dir, c.num, c.answer, c.clueText, c.comment);
+        await tx.run(
+          `INSERT INTO clue_comments (submission_id, clue_key, dir, num, answer, clue_text, comment)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [id, c.clueKey, c.dir, c.num, c.answer, c.clueText, c.comment]
+        );
       }
-      db.exec("COMMIT");
-    } catch (err) {
-      db.exec("ROLLBACK");
-      throw err;
-    }
+      return id;
+    });
 
     res.status(201).json({
       ok: true,
@@ -156,7 +163,7 @@ export function createFeedbackRouter(db: DatabaseSync): Router {
   });
 
   // Owner: list all feedback submissions with comments
-  router.get("/owner/feedback", guard, (req, res) => {
+  router.get("/owner/feedback", guard, async (req, res) => {
     const puzzleSlug = typeof req.query.puzzleSlug === "string" ? req.query.puzzleSlug.trim() : "";
     const reviewedFilter = typeof req.query.reviewed === "string" ? req.query.reviewed.trim() : "";
 
@@ -174,64 +181,72 @@ export function createFeedbackRouter(db: DatabaseSync): Router {
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
-    const subRows = db
-      .prepare(
-        `SELECT s.id, s.puzzle_id, p.slug AS puzzle_slug, p.title AS puzzle_title,
-                s.tester_name, s.overall_notes, s.completed, s.elapsed_seconds,
-                s.checks_used, s.reveals_used, s.reviewed, s.owner_notes, s.created_at
-         FROM submissions s
-         JOIN puzzles p ON p.id = s.puzzle_id
-         ${whereClause}
-         ORDER BY s.created_at DESC, s.id DESC`
-      )
-      .all(...params) as unknown as SubmissionDbRow[];
+    const subRows = await db.all<SubmissionDbRow>(
+      `SELECT s.id, s.puzzle_id, p.slug AS puzzle_slug, p.title AS puzzle_title,
+              s.tester_name, s.overall_notes, s.completed, s.elapsed_seconds,
+              s.checks_used, s.reveals_used, s.reviewed, s.owner_notes, s.created_at
+       FROM submissions s
+       JOIN puzzles p ON p.id = s.puzzle_id
+       ${whereClause}
+       ORDER BY s.created_at DESC, s.id DESC`,
+      params
+    );
 
-    const commentRows = db
-      .prepare(
-        `SELECT id, submission_id AS submissionId, clue_key AS clueKey, dir, num, answer, clue_text AS clueText, comment
-         FROM clue_comments
-         ORDER BY CASE WHEN dir = 'A' THEN 0 ELSE 1 END, num ASC, id ASC`
-      )
-      .all() as unknown as ClueCommentRecord[];
+    const commentRows = await db.all<CommentDbRow>(
+      `SELECT id, submission_id, clue_key, dir, num, answer, clue_text, comment
+       FROM clue_comments
+       ORDER BY CASE WHEN dir = 'A' THEN 0 ELSE 1 END, num ASC, id ASC`
+    );
 
     const commentsBySub = new Map<number, ClueCommentRecord[]>();
     for (const c of commentRows) {
-      const list = commentsBySub.get(c.submissionId);
-      if (list) list.push(c);
-      else commentsBySub.set(c.submissionId, [c]);
+      const mapped: ClueCommentRecord = {
+        id: Number(c.id),
+        submissionId: Number(c.submission_id),
+        clueKey: c.clue_key,
+        dir: c.dir,
+        num: Number(c.num),
+        answer: c.answer,
+        clueText: c.clue_text,
+        comment: c.comment,
+      };
+      const list = commentsBySub.get(mapped.submissionId);
+      if (list) list.push(mapped);
+      else commentsBySub.set(mapped.submissionId, [mapped]);
     }
 
     const submissions: FeedbackSubmissionRecord[] = subRows.map((s) => ({
-      id: s.id,
-      puzzleId: s.puzzle_id,
+      id: Number(s.id),
+      puzzleId: Number(s.puzzle_id),
       puzzleSlug: s.puzzle_slug,
       puzzleTitle: s.puzzle_title,
       testerName: s.tester_name,
       overallNotes: s.overall_notes,
       completed: Boolean(s.completed),
-      elapsedSeconds: s.elapsed_seconds,
-      checksUsed: s.checks_used,
-      revealsUsed: s.reveals_used,
+      elapsedSeconds: Number(s.elapsed_seconds),
+      checksUsed: Number(s.checks_used),
+      revealsUsed: Number(s.reveals_used),
       reviewed: Boolean(s.reviewed),
       ownerNotes: s.owner_notes,
       createdAt: s.created_at,
-      comments: commentsBySub.get(s.id) ?? [],
+      comments: commentsBySub.get(Number(s.id)) ?? [],
     }));
 
     res.json({ submissions });
   });
 
   // Owner: update reviewed status or owner notes on a submission
-  router.patch("/owner/feedback/:id", guard, (req, res) => {
+  router.patch("/owner/feedback/:id", guard, async (req, res) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: "Invalid submission ID." });
       return;
     }
 
-    const existing = db.prepare("SELECT id, reviewed, owner_notes FROM submissions WHERE id = ?").get(id) as
-      | { id: number; reviewed: number; owner_notes: string }
-      | undefined;
+    const existing = await db.get<{ id: number; reviewed: number; owner_notes: string }>(
+      "SELECT id, reviewed, owner_notes FROM submissions WHERE id = ?",
+      [id]
+    );
     if (!existing) {
       res.status(404).json({ error: "Submission not found." });
       return;
@@ -242,23 +257,23 @@ export function createFeedbackRouter(db: DatabaseSync): Router {
     const nextNotes =
       typeof req.body?.ownerNotes === "string" ? req.body.ownerNotes.slice(0, 2000) : existing.owner_notes;
 
-    db.prepare("UPDATE submissions SET reviewed = ?, owner_notes = ? WHERE id = ?").run(
+    await db.run("UPDATE submissions SET reviewed = ?, owner_notes = ? WHERE id = ?", [
       nextReviewed,
       nextNotes,
-      id
-    );
+      id,
+    ]);
 
     res.json({ ok: true, reviewed: Boolean(nextReviewed), ownerNotes: nextNotes });
   });
 
   // Owner: delete a submission
-  router.delete("/owner/feedback/:id", guard, (req, res) => {
+  router.delete("/owner/feedback/:id", guard, async (req, res) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: "Invalid submission ID." });
       return;
     }
-    const result = db.prepare("DELETE FROM submissions WHERE id = ?").run(id);
+    const result = await db.run("DELETE FROM submissions WHERE id = ?", [id]);
     if (result.changes === 0) {
       res.status(404).json({ error: "Submission not found." });
       return;

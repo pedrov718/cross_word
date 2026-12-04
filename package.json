@@ -13,10 +13,13 @@
     "test": "node --test server/tests/*.test.mjs"
   },
   "dependencies": {
+    "@neon/config": "^1.14.17",
+    "@neon/env": "^2.1.20",
     "dotenv": "^16.4.7",
     "express": "^5.1.0",
     "google-auth-library": "^9.15.1",
     "lucide-react": "^0.487.0",
+    "pg": "^8.14.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-router-dom": "^7.5.0"
@@ -24,6 +27,7 @@
   "devDependencies": {
     "@types/express": "^5.0.1",
     "@types/node": "^22.14.0",
+    "@types/pg": "^8.11.11",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^4.3.4",

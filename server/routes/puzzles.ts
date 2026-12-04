@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { Router } from "express";
-import type { DatabaseSync } from "node:sqlite";
 import { getAuthenticatedOwner, requireOwner, type AuthedRequest } from "../auth.js";
+import type { DbClient } from "../db.js";
 import { compilePuzzle, validatePuzzleData } from "../../shared/crossword.js";
 import type { PuzzleData, PuzzleRecord } from "../../shared/types.js";
 
@@ -21,7 +21,7 @@ interface PuzzleRow {
 
 function hydratePuzzle(row: PuzzleRow): PuzzleRecord {
   return {
-    id: row.id,
+    id: Number(row.id),
     slug: row.slug,
     title: row.title,
     rows: JSON.parse(row.rows_json) as string[],
@@ -48,50 +48,52 @@ function generateShareSlug(prefix = "p"): string {
   return `${toSlug(prefix)}-${crypto.randomBytes(5).toString("hex")}`;
 }
 
-function uniqueSlug(db: DatabaseSync, desired: string): string {
+async function uniqueSlug(db: DbClient, desired: string): Promise<string> {
   const base = toSlug(desired);
   let candidate = base;
   let counter = 2;
-  while (db.prepare("SELECT 1 FROM puzzles WHERE slug = ?").get(candidate)) {
+  while (await db.get("SELECT 1 FROM puzzles WHERE slug = ?", [candidate])) {
     candidate = `${base}-${counter++}`;
   }
   return candidate;
 }
 
-export function createPuzzlesRouter(db: DatabaseSync): Router {
+export function createPuzzlesRouter(db: DbClient): Router {
   const router = Router();
   const guard = requireOwner(db);
 
   // Public list of listed shareable puzzles (unlisted link-only puzzles are omitted)
-  router.get("/puzzles/public", (_req, res) => {
-    const rows = db
-      .prepare(
-        "SELECT id, slug, title, rows_json, clues_json, circles_json, is_public, listed, created_by, created_at, updated_at FROM puzzles WHERE is_public = 1 AND listed = 1 ORDER BY id ASC"
-      )
-      .all() as unknown as PuzzleRow[];
+  router.get("/puzzles/public", async (_req, res) => {
+    const rows = await db.all<Pick<PuzzleRow, "id" | "slug" | "title" | "rows_json" | "clues_json" | "created_at">>(
+      "SELECT id, slug, title, rows_json, clues_json, created_at FROM puzzles WHERE is_public = 1 AND listed = 1 ORDER BY id ASC"
+    );
 
     const puzzles = rows.map((row) => {
-      const p = hydratePuzzle(row);
+      const p: PuzzleData = {
+        title: row.title,
+        rows: JSON.parse(row.rows_json) as string[],
+        clues: JSON.parse(row.clues_json) as PuzzleData["clues"],
+        circles: [],
+      };
       const compiled = compilePuzzle(p);
       return {
-        slug: p.slug,
-        title: p.title,
+        slug: row.slug,
+        title: row.title,
         size: compiled.size,
         clueCount: compiled.entries.length,
-        createdAt: p.createdAt,
+        createdAt: row.created_at,
       };
     });
     res.json({ puzzles });
   });
 
   // Public fetch of a puzzle for solving (or owner previewing a private puzzle)
-  router.get("/puzzles/:slug", (req, res) => {
+  router.get("/puzzles/:slug", async (req, res) => {
     const slug = String(req.params.slug ?? "");
-    const row = db
-      .prepare(
-        "SELECT id, slug, title, rows_json, clues_json, circles_json, is_public, listed, created_by, created_at, updated_at FROM puzzles WHERE slug = ?"
-      )
-      .get(slug) as PuzzleRow | undefined;
+    const row = await db.get<PuzzleRow>(
+      "SELECT id, slug, title, rows_json, clues_json, circles_json, is_public, listed, created_by, created_at, updated_at FROM puzzles WHERE slug = ?",
+      [slug]
+    );
 
     if (!row) {
       res.status(404).json({ error: "Puzzle not found." });
@@ -99,7 +101,7 @@ export function createPuzzlesRouter(db: DatabaseSync): Router {
     }
 
     if (!row.is_public) {
-      const owner = getAuthenticatedOwner(db, req);
+      const owner = await getAuthenticatedOwner(db, req);
       if (!owner) {
         res.status(404).json({ error: "Puzzle not found." });
         return;
@@ -110,31 +112,39 @@ export function createPuzzlesRouter(db: DatabaseSync): Router {
   });
 
   // Owner: list all puzzles with feedback counts
-  router.get("/owner/puzzles", guard, (_req, res) => {
-    const rows = db
-      .prepare(`
-        SELECT p.*,
-          (SELECT COUNT(*) FROM submissions s WHERE s.puzzle_id = p.id) AS submission_count,
-          (SELECT COUNT(*) FROM clue_comments cc JOIN submissions s2 ON s2.id = cc.submission_id WHERE s2.puzzle_id = p.id) AS comment_count
-        FROM puzzles p
-        ORDER BY p.id DESC
-      `)
-      .all() as unknown as (PuzzleRow & { submission_count: number; comment_count: number })[];
+  router.get("/owner/puzzles", guard, async (_req, res) => {
+    const rows = await db.all<
+      Pick<PuzzleRow, "id" | "slug" | "title" | "rows_json" | "clues_json" | "is_public" | "listed" | "created_at"> & {
+        submission_count: number | string;
+        comment_count: number | string;
+      }
+    >(`
+      SELECT p.id, p.slug, p.title, p.rows_json, p.clues_json, p.is_public, p.listed, p.created_at,
+        (SELECT COUNT(*) FROM submissions s WHERE s.puzzle_id = p.id) AS submission_count,
+        (SELECT COUNT(*) FROM clue_comments cc JOIN submissions s2 ON s2.id = cc.submission_id WHERE s2.puzzle_id = p.id) AS comment_count
+      FROM puzzles p
+      ORDER BY p.id DESC
+    `);
 
     const puzzles = rows.map((row) => {
-      const p = hydratePuzzle(row);
+      const p: PuzzleData = {
+        title: row.title,
+        rows: JSON.parse(row.rows_json) as string[],
+        clues: JSON.parse(row.clues_json) as PuzzleData["clues"],
+        circles: [],
+      };
       const compiled = compilePuzzle(p);
       return {
-        id: p.id,
-        slug: p.slug,
-        title: p.title,
+        id: Number(row.id),
+        slug: row.slug,
+        title: row.title,
         size: compiled.size,
         clueCount: compiled.entries.length,
-        isPublic: p.isPublic,
-        listed: p.listed,
-        submissionCount: row.submission_count,
-        commentCount: row.comment_count,
-        createdAt: p.createdAt,
+        isPublic: Boolean(row.is_public),
+        listed: row.listed === undefined ? true : Boolean(row.listed),
+        submissionCount: Number(row.submission_count),
+        commentCount: Number(row.comment_count),
+        createdAt: row.created_at,
       };
     });
 
@@ -142,7 +152,7 @@ export function createPuzzlesRouter(db: DatabaseSync): Router {
   });
 
   // Owner: create/import a new shareable puzzle
-  router.post("/owner/puzzles", guard, (req: AuthedRequest, res) => {
+  router.post("/owner/puzzles", guard, async (req: AuthedRequest, res) => {
     const validated = validatePuzzleData(req.body?.puzzle ?? req.body);
     if (!validated.ok) {
       res.status(400).json({ error: validated.error });
@@ -156,17 +166,16 @@ export function createPuzzlesRouter(db: DatabaseSync): Router {
         : useRandomSlug
         ? generateShareSlug(validated.puzzle.title)
         : validated.puzzle.title;
-    const slug = uniqueSlug(db, desiredSlug);
+    const slug = await uniqueSlug(db, desiredSlug);
     const isPublic = req.body?.isPublic === false ? 0 : 1;
     const listed = req.body?.listed === false ? 0 : 1;
     const now = new Date().toISOString();
 
-    const result = db
-      .prepare(
-        `INSERT INTO puzzles (slug, title, rows_json, clues_json, circles_json, is_public, listed, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
+    const created = await db.get<PuzzleRow>(
+      `INSERT INTO puzzles (slug, title, rows_json, clues_json, circles_json, is_public, listed, created_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       RETURNING *`,
+      [
         slug,
         validated.puzzle.title,
         JSON.stringify(validated.puzzle.rows),
@@ -176,17 +185,21 @@ export function createPuzzlesRouter(db: DatabaseSync): Router {
         listed,
         req.owner?.email ?? null,
         now,
-        now
-      );
+        now,
+      ]
+    );
 
-    const created = db.prepare("SELECT * FROM puzzles WHERE id = ?").get(result.lastInsertRowid) as unknown as PuzzleRow;
+    if (!created) {
+      res.status(500).json({ error: "Failed to create puzzle." });
+      return;
+    }
     res.status(201).json({ puzzle: hydratePuzzle(created) });
   });
 
   // Owner: update puzzle visibility, listed state, or title
-  router.patch("/owner/puzzles/:slug", guard, (req, res) => {
+  router.patch("/owner/puzzles/:slug", guard, async (req, res) => {
     const slug = String(req.params.slug ?? "");
-    const existing = db.prepare("SELECT * FROM puzzles WHERE slug = ?").get(slug) as unknown as PuzzleRow | undefined;
+    const existing = await db.get<PuzzleRow>("SELECT * FROM puzzles WHERE slug = ?", [slug]);
     if (!existing) {
       res.status(404).json({ error: "Puzzle not found." });
       return;
@@ -200,55 +213,57 @@ export function createPuzzlesRouter(db: DatabaseSync): Router {
       typeof req.body?.listed === "boolean" ? (req.body.listed ? 1 : 0) : existing.listed;
     const now = new Date().toISOString();
 
-    db.prepare("UPDATE puzzles SET title = ?, is_public = ?, listed = ?, updated_at = ? WHERE id = ?").run(
+    await db.run("UPDATE puzzles SET title = ?, is_public = ?, listed = ?, updated_at = ? WHERE id = ?", [
       nextTitle,
       nextPublic,
       nextListed,
       now,
-      existing.id
-    );
+      existing.id,
+    ]);
 
-    const updated = db.prepare("SELECT * FROM puzzles WHERE id = ?").get(existing.id) as unknown as PuzzleRow;
-    res.json({ puzzle: hydratePuzzle(updated) });
+    const updated = await db.get<PuzzleRow>("SELECT * FROM puzzles WHERE id = ?", [existing.id]);
+    res.json({ puzzle: updated ? hydratePuzzle(updated) : null });
   });
 
   // Owner: rotate a puzzle's slug to a new unguessable link (revoking old link)
-  router.post("/owner/puzzles/:slug/rotate-link", guard, (req, res) => {
+  router.post("/owner/puzzles/:slug/rotate-link", guard, async (req, res) => {
     const slug = String(req.params.slug ?? "");
     if (slug === "default") {
-      res.status(400).json({ error: "The default puzzle slug cannot be rotated; duplicate or import a puzzle for an unguessable link." });
+      res.status(400).json({
+        error: "The default puzzle slug cannot be rotated; duplicate or import a puzzle for an unguessable link.",
+      });
       return;
     }
-    const existing = db.prepare("SELECT * FROM puzzles WHERE slug = ?").get(slug) as unknown as PuzzleRow | undefined;
+    const existing = await db.get<PuzzleRow>("SELECT * FROM puzzles WHERE slug = ?", [slug]);
     if (!existing) {
       res.status(404).json({ error: "Puzzle not found." });
       return;
     }
-    const newSlug = uniqueSlug(db, generateShareSlug(existing.title));
+    const newSlug = await uniqueSlug(db, generateShareSlug(existing.title));
     const now = new Date().toISOString();
-    db.prepare("UPDATE puzzles SET slug = ?, listed = 0, updated_at = ? WHERE id = ?").run(
+    await db.run("UPDATE puzzles SET slug = ?, listed = 0, updated_at = ? WHERE id = ?", [
       newSlug,
       now,
-      existing.id
-    );
-    const updated = db.prepare("SELECT * FROM puzzles WHERE id = ?").get(existing.id) as unknown as PuzzleRow;
-    res.json({ puzzle: hydratePuzzle(updated) });
+      existing.id,
+    ]);
+    const updated = await db.get<PuzzleRow>("SELECT * FROM puzzles WHERE id = ?", [existing.id]);
+    res.json({ puzzle: updated ? hydratePuzzle(updated) : null });
   });
 
   // Owner: delete a puzzle (if not the only puzzle)
-  router.delete("/owner/puzzles/:slug", guard, (req, res) => {
+  router.delete("/owner/puzzles/:slug", guard, async (req, res) => {
     const slug = String(req.params.slug ?? "");
-    const count = db.prepare("SELECT COUNT(*) AS cnt FROM puzzles").get() as { cnt: number };
-    if (count.cnt <= 1) {
+    const count = await db.get<{ cnt: number | string }>("SELECT COUNT(*) AS cnt FROM puzzles");
+    if (Number(count?.cnt ?? 0) <= 1) {
       res.status(400).json({ error: "Cannot delete the last remaining puzzle." });
       return;
     }
-    const existing = db.prepare("SELECT id FROM puzzles WHERE slug = ?").get(slug) as { id: number } | undefined;
+    const existing = await db.get<{ id: number }>("SELECT id FROM puzzles WHERE slug = ?", [slug]);
     if (!existing) {
       res.status(404).json({ error: "Puzzle not found." });
       return;
     }
-    db.prepare("DELETE FROM puzzles WHERE id = ?").run(existing.id);
+    await db.run("DELETE FROM puzzles WHERE id = ?", [existing.id]);
     res.json({ ok: true });
   });
 

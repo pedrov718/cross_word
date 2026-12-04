@@ -1,6 +1,6 @@
 # Crossword Playtest Web App
 
-A modernized full-stack crossword playtesting web app built with **React + Vite + TypeScript** and **Express + SQLite (`node:sqlite`)**, converted from `crossword.html`.
+A modernized full-stack crossword playtesting web app built with **React + Vite + TypeScript**, **Express**, and a dual database layer (**PostgreSQL** via `DATABASE_URL` in production, or built-in **SQLite** via `node:sqlite` locally), converted from `crossword.html`.
 
 ## Features
 
@@ -33,32 +33,25 @@ A modernized full-stack crossword playtesting web app built with **React + Vite 
    ```bash
    npm run dev
    ```
-4. Open `http://localhost:5173` to play, or `http://localhost:5173/owner` for the Owner Portal (in local dev mode, the 6-digit login code prints to the API terminal).
+4. Open `http://localhost:5173` to play, or `http://localhost:5173/owner` for the Owner Portal (uses local SQLite automatically when `DATABASE_URL` is blank).
 
-## Deploying Securely for Email Sharing
+## Deploying for \$0/Month (Render Free + Neon Free Postgres)
 
-### Option A: Render Blueprint (`render.yaml` included)
-1. Push your repo to GitHub.
-2. In Render, choose **New + → Blueprint** and select your `pedrov718/cross_word` repo (`render.yaml` configures Node 24, `/api/health`, a persistent `/data` disk for SQLite, auto-generated `SESSION_SECRET`, and `ALLOW_DEV_CODE_LOGIN=false`).
-3. Set `GOOGLE_CLIENT_ID` in Render's environment variables (see Google Sign-In below).
-
-### Option B: Railway / Docker (`Dockerfile` included)
-1. Deploy from GitHub or using `Dockerfile`.
-2. Mount a persistent volume at `/data` and set:
-   ```env
-   NODE_ENV=production
-   DB_PATH=/data/crossword.db
-   SESSION_SECRET=<long-random-secret>
-   OWNER_EMAILS=pedrov718@gmail.com
-   ALLOW_DEV_CODE_LOGIN=false
-   GOOGLE_CLIENT_ID=<your-client-id>.apps.googleusercontent.com
-   ```
-
-### Configuring Google Sign-In (Gmail Owner Auth)
-1. In [Google Cloud Console](https://console.cloud.google.com/apis/credentials), create an **OAuth 2.0 Client ID** (Web application).
-2. Add your live URL (e.g. `https://your-app.onrender.com`) and `http://localhost:5173` under **Authorized JavaScript origins**.
-3. Set `GOOGLE_CLIENT_ID` in your host environment variables and redeploy.
-4. Visit `https://your-app.com/owner`, sign in with `pedrov718@gmail.com`, and optionally import an **unlisted** puzzle with an unguessable `/p/...` link to email to testers.
+1. **Create a free Postgres database on [Neon](https://neon.tech)** (or Supabase):
+   - Sign in with GitHub → Create a project → Copy your connection string (`postgresql://...`).
+2. **Push your repo to GitHub** (`pedrov718/cross_word`).
+3. **Deploy on [Render](https://render.com) using `render.yaml`**:
+   - Click **New + → Blueprint** and select `pedrov718/cross_word`.
+   - When prompted, paste:
+     - `DATABASE_URL` = your Neon `postgresql://...` connection string
+     - `GOOGLE_CLIENT_ID` = your Google OAuth Web Client ID
+   - Render creates a free `https://<your-app>.onrender.com` URL (with `ALLOW_DEV_CODE_LOGIN=false` and a generated `SESSION_SECRET`).
+4. **Authorize your Render URL in Google Cloud Console**:
+   - Open Google Cloud Console → **APIs & Services → Credentials** → your OAuth 2.0 Web Client ID.
+   - Add `https://<your-app>.onrender.com` under **Authorized JavaScript origins** and save.
+5. **Test & Share**:
+   - Open `https://<your-app>.onrender.com/owner` and sign in with `pedrov718@gmail.com`.
+   - Email `https://<your-app>.onrender.com/` (or an unlisted `/p/...` link) to your playtesters.
 
 ## Tests & Typecheck
 

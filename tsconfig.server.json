@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "resolveJsonModule": true
   },
-  "include": ["server/**/*", "shared/**/*"]
+  "include": ["neon.ts", "server/**/*", "shared/**/*"]
 }

@@ -1,8 +1,8 @@
 import crypto from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
-import type { DatabaseSync } from "node:sqlite";
 import { OAuth2Client } from "google-auth-library";
 import { config } from "./config.js";
+import type { DbClient } from "./db.js";
 import type { AuthUser } from "../shared/types.js";
 
 const COOKIE_NAME = "cw_owner_session";
@@ -88,14 +88,15 @@ export function clearSessionCookie(res: Response): void {
   res.clearCookie(COOKIE_NAME, { path: "/" });
 }
 
-export function getOwnerFromDb(db: DatabaseSync, email: string): AuthUser | null {
-  const row = db
-    .prepare("SELECT email, name, role FROM owners WHERE email = ?")
-    .get(normalizeEmail(email)) as { email: string; name: string | null; role: "primary" | "owner" } | undefined;
+export async function getOwnerFromDb(db: DbClient, email: string): Promise<AuthUser | null> {
+  const row = await db.get<{ email: string; name: string | null; role: "primary" | "owner" }>(
+    "SELECT email, name, role FROM owners WHERE email = ?",
+    [normalizeEmail(email)]
+  );
   return row ?? null;
 }
 
-export function getAuthenticatedOwner(db: DatabaseSync, req: Request): AuthUser | null {
+export async function getAuthenticatedOwner(db: DbClient, req: Request): Promise<AuthUser | null> {
   const cookies = parseCookies(req.headers.cookie);
   const token = cookies[COOKIE_NAME];
   if (!token) return null;
@@ -104,9 +105,9 @@ export function getAuthenticatedOwner(db: DatabaseSync, req: Request): AuthUser 
   return getOwnerFromDb(db, email);
 }
 
-export function requireOwner(db: DatabaseSync) {
-  return (req: AuthedRequest, res: Response, next: NextFunction) => {
-    const owner = getAuthenticatedOwner(db, req);
+export function requireOwner(db: DbClient) {
+  return async (req: AuthedRequest, res: Response, next: NextFunction) => {
+    const owner = await getAuthenticatedOwner(db, req);
     if (!owner) {
       res.status(401).json({ error: "Owner sign-in required." });
       return;
@@ -138,39 +139,41 @@ export function hashCode(email: string, code: string): string {
   return crypto.createHmac("sha256", config.sessionSecret).update(`${normalizeEmail(email)}:${code}`).digest("hex");
 }
 
-export function issueLoginCode(db: DatabaseSync, email: string): string {
+export async function issueLoginCode(db: DbClient, email: string): Promise<string> {
   const code = String(crypto.randomInt(100000, 1000000));
   const codeHash = hashCode(email, code);
   const expiresAt = Date.now() + CODE_TTL_MS;
-  db.prepare(
+  await db.run(
     `INSERT INTO login_codes (email, code_hash, expires_at, attempts)
      VALUES (?, ?, ?, 0)
-     ON CONFLICT(email) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0`
-  ).run(normalizeEmail(email), codeHash, expiresAt);
+     ON CONFLICT(email) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0`,
+    [normalizeEmail(email), codeHash, expiresAt]
+  );
   return code;
 }
 
-export function consumeLoginCode(db: DatabaseSync, email: string, code: string): boolean {
+export async function consumeLoginCode(db: DbClient, email: string, code: string): Promise<boolean> {
   const norm = normalizeEmail(email);
-  const row = db
-    .prepare("SELECT code_hash, expires_at, attempts FROM login_codes WHERE email = ?")
-    .get(norm) as { code_hash: string; expires_at: number; attempts: number } | undefined;
-  if (!row || Date.now() > row.expires_at) {
-    if (row) db.prepare("DELETE FROM login_codes WHERE email = ?").run(norm);
+  const row = await db.get<{ code_hash: string; expires_at: number | string; attempts: number }>(
+    "SELECT code_hash, expires_at, attempts FROM login_codes WHERE email = ?",
+    [norm]
+  );
+  if (!row || Date.now() > Number(row.expires_at)) {
+    if (row) await db.run("DELETE FROM login_codes WHERE email = ?", [norm]);
     return false;
   }
   const actual = Buffer.from(hashCode(norm, code.trim()));
   const expected = Buffer.from(row.code_hash);
   if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) {
-    const nextAttempts = (row.attempts || 0) + 1;
+    const nextAttempts = Number(row.attempts || 0) + 1;
     if (nextAttempts >= 5) {
-      db.prepare("DELETE FROM login_codes WHERE email = ?").run(norm);
+      await db.run("DELETE FROM login_codes WHERE email = ?", [norm]);
     } else {
-      db.prepare("UPDATE login_codes SET attempts = ? WHERE email = ?").run(nextAttempts, norm);
+      await db.run("UPDATE login_codes SET attempts = ? WHERE email = ?", [nextAttempts, norm]);
     }
     return false;
   }
-  db.prepare("DELETE FROM login_codes WHERE email = ?").run(norm);
+  await db.run("DELETE FROM login_codes WHERE email = ?", [norm]);
   return true;
 }
 

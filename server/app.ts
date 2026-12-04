@@ -1,14 +1,14 @@
-import express from "express";
+import express, { type NextFunction, type Request, type Response } from "express";
 import fs from "node:fs";
 import path from "node:path";
-import type { DatabaseSync } from "node:sqlite";
 import { requireSameOriginForMutations } from "./auth.js";
 import { config } from "./config.js";
+import type { DbClient } from "./db.js";
 import { createAuthRouter } from "./routes/auth.js";
 import { createPuzzlesRouter } from "./routes/puzzles.js";
 import { createFeedbackRouter } from "./routes/feedback.js";
 
-export function createApp(db: DatabaseSync) {
+export function createApp(db: DbClient) {
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
@@ -41,8 +41,9 @@ export function createApp(db: DatabaseSync) {
 
   app.use(express.json({ limit: "2mb" }));
 
-  app.get("/api/health", (_req, res) => {
-    res.json({ ok: true });
+  app.get("/api/health", async (_req, res) => {
+    await db.get("SELECT 1 AS ok");
+    res.json({ ok: true, db: db.dialect });
   });
 
   app.use("/api", requireSameOriginForMutations);
@@ -62,6 +63,13 @@ export function createApp(db: DatabaseSync) {
       res.sendFile(path.join(clientDist, "index.html"));
     });
   }
+
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    console.error("Unhandled server error:", err);
+    if (!res.headersSent) {
+      res.status(500).json({ error: "Internal server error." });
+    }
+  });
 
   return app;
 }

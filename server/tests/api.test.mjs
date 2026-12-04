@@ -8,13 +8,13 @@ process.env.OWNER_EMAILS = "pedrov718@gmail.com";
 process.env.SESSION_SECRET = "test-session-secret-at-least-32-chars";
 
 const { config } = await import("../../dist/server/config.js");
-const { createDatabase } = await import("../../dist/server/db.js");
+const { createDatabase, toPgSql } = await import("../../dist/server/db.js");
 const { createApp } = await import("../../dist/server/app.js");
 const { createSessionToken, issueLoginCode } = await import("../../dist/server/auth.js");
 const { DEFAULT_PUZZLE } = await import("../../dist/shared/defaultPuzzle.js");
 
 async function startTestServer() {
-  const db = createDatabase(":memory:");
+  const db = await createDatabase(":memory:");
   const app = createApp(db);
   const server = await new Promise((resolve) => {
     const s = app.listen(0, () => resolve(s));
@@ -26,14 +26,21 @@ async function startTestServer() {
     baseUrl,
     close: () =>
       new Promise((resolve, reject) => {
-        server.close((err) => {
-          db.close();
+        server.close(async (err) => {
+          await db.close();
           if (err) reject(err);
           else resolve();
         });
       }),
   };
 }
+
+test("toPgSql translates placeholders outside string literals", () => {
+  assert.equal(
+    toPgSql("SELECT * FROM puzzles WHERE slug = ? AND note = 'why?' AND id = ?"),
+    "SELECT * FROM puzzles WHERE slug = $1 AND note = 'why?' AND id = $2"
+  );
+});
 
 test("Crossword API: public puzzle, feedback submission, Gmail owner auth, and owner portal", async () => {
   const { db, baseUrl, close } = await startTestServer();
@@ -77,7 +84,7 @@ test("Crossword API: public puzzle, feedback submission, Gmail owner auth, and o
     assert.equal(subBody.commentCount, 2);
 
     // 4. Primary owner (pedrov718@gmail.com) verifies via one-time code
-    const code = issueLoginCode(db, "pedrov718@gmail.com");
+    const code = await issueLoginCode(db, "pedrov718@gmail.com");
     const verifyRes = await fetch(`${baseUrl}/api/auth/verify-code`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -150,7 +157,7 @@ test("Security hardening: CSRF origin block, login code lockout, disabled dev co
     assert.equal(csrfRes.status, 403);
 
     // 2. Login code brute-force lockout after 5 wrong guesses
-    const validCode = issueLoginCode(db, "pedrov718@gmail.com");
+    const validCode = await issueLoginCode(db, "pedrov718@gmail.com");
     for (let i = 0; i < 5; i++) {
       const badTry = await fetch(`${baseUrl}/api/auth/verify-code`, {
         method: "POST",

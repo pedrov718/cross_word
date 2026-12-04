@@ -2,26 +2,24 @@ services:
   - type: web
     name: crossword-playtest
     runtime: node
-    plan: starter
+    plan: free
     buildCommand: npm ci && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
-    disk:
-      name: crossword-data
-      mountPath: /data
-      sizeGB: 1
     envVars:
       - key: NODE_ENV
         value: production
       - key: NODE_VERSION
         value: "24"
-      - key: DB_PATH
-        value: /data/crossword.db
       - key: SESSION_SECRET
         generateValue: true
       - key: OWNER_EMAILS
         value: pedrov718@gmail.com
       - key: ALLOW_DEV_CODE_LOGIN
         value: "false"
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
       - key: GOOGLE_CLIENT_ID
         sync: false
