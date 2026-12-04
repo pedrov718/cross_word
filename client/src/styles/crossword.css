@@ -369,9 +369,12 @@ a {
 
 .cell.wrong .ltr {
   color: var(--wrong);
+  font-weight: 700;
 }
 
 .cell.wrong {
+  background-color: #fde4e4;
+  box-shadow: inset 0 0 0 2px var(--wrong);
   background-image: linear-gradient(
     to top left,
     transparent calc(50% - 1px),
@@ -379,6 +382,26 @@ a {
     var(--wrong) calc(50% + 1px),
     transparent calc(50% + 1px)
   );
+}
+
+.cell.sel.wrong {
+  background-color: #ffd0b5;
+}
+
+.cell.ok:not(.rev) .ltr {
+  color: #1b6520;
+  font-weight: 700;
+}
+
+.cell.ok:not(.rev)::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  border-style: solid;
+  border-width: 0 calc(var(--board) / var(--n) * 0.22) calc(var(--board) / var(--n) * 0.22) 0;
+  border-color: transparent #2f6b2f transparent transparent;
+  pointer-events: none;
 }
 
 .cell.rev .ltr {
@@ -394,6 +417,29 @@ a {
   border-width: 0 calc(var(--board) / var(--n) * 0.22) calc(var(--board) / var(--n) * 0.22) 0;
   border-color: transparent var(--rev) transparent transparent;
   pointer-events: none;
+}
+
+.check-banner {
+  margin-bottom: 10px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.check-banner.ok {
+  background: #dff3d8;
+  border-color: #84c574;
+  color: #17391a;
+}
+
+.check-banner.err {
+  background: #fde4e4;
+  border-color: #e08b8b;
+  color: #7d1919;
 }
 
 /* Clue Lists */

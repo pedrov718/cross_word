@@ -14,6 +14,7 @@ interface CellState {
   v: string;
   wrong: boolean;
   rev: boolean;
+  ok?: boolean;
 }
 
 type Scope = "letter" | "word" | "puzzle";
@@ -61,6 +62,7 @@ export const CrosswordPlayer: React.FC = () => {
   const [revealsUsed, setRevealsUsed] = useState(0);
 
   const [openMenu, setOpenMenu] = useState<"check" | "reveal" | null>(null);
+  const [checkBanner, setCheckBanner] = useState<{ type: "ok" | "err" | "info"; text: string } | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitMessage, setSubmitMessage] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -360,9 +362,10 @@ export const CrosswordPlayer: React.FC = () => {
   const typeLetter = useCallback(
     (ch: string) => {
       if (!currentEntry) return;
+      setCheckBanner(null);
       setGrid((prev) =>
         prev.map((row, r) =>
-          r !== sel.r ? row : row.map((cell, c) => (c !== sel.c ? cell : { v: ch, wrong: false, rev: false }))
+          r !== sel.r ? row : row.map((cell, c) => (c !== sel.c ? cell : { v: ch, wrong: false, rev: false, ok: false }))
         )
       );
       const pos = currentEntry.cells.findIndex(([r, c]) => r === sel.r && c === sel.c);
@@ -376,11 +379,12 @@ export const CrosswordPlayer: React.FC = () => {
 
   const handleBackspace = useCallback(() => {
     if (!currentEntry) return;
+    setCheckBanner(null);
     const curCell = grid[sel.r]?.[sel.c];
     if (curCell?.v) {
       setGrid((prev) =>
         prev.map((row, r) =>
-          r !== sel.r ? row : row.map((cell, c) => (c !== sel.c ? cell : { v: "", wrong: false, rev: false }))
+          r !== sel.r ? row : row.map((cell, c) => (c !== sel.c ? cell : { v: "", wrong: false, rev: false, ok: false }))
         )
       );
       return;
@@ -391,7 +395,7 @@ export const CrosswordPlayer: React.FC = () => {
       setSel({ r: pr, c: pc });
       setGrid((prev) =>
         prev.map((row, r) =>
-          r !== pr ? row : row.map((cell, c) => (c !== pc ? cell : { v: "", wrong: false, rev: false }))
+          r !== pr ? row : row.map((cell, c) => (c !== pc ? cell : { v: "", wrong: false, rev: false, ok: false }))
         )
       );
     }
@@ -495,19 +499,63 @@ export const CrosswordPlayer: React.FC = () => {
   const doCheck = (scope: Scope) => {
     if (!puzzle) return;
     setOpenMenu(null);
-    const targets = new Set(scopeCells(scope).map(([r, c]) => `${r},${c}`));
+    const cells = scopeCells(scope);
+    const targets = new Set(cells.map(([r, c]) => `${r},${c}`));
     setChecksUsed((n) => n + 1);
+
+    let wrongCount = 0;
+    let rightCount = 0;
+    let emptyCount = 0;
+    for (const [r, c] of cells) {
+      const val = grid[r]?.[c]?.v || "";
+      if (!val) emptyCount++;
+      else if (val !== puzzle.rows[r][c]) wrongCount++;
+      else rightCount++;
+    }
+
     setGrid((prev) =>
       prev.map((row, r) =>
         row.map((cell, c) => {
           if (!targets.has(`${r},${c}`)) return cell;
-          if (cell.v && cell.v !== puzzle.rows[r][c]) {
-            return { ...cell, wrong: true };
+          if (!cell.v) {
+            return { ...cell, wrong: false, ok: false };
           }
-          return cell;
+          if (cell.v !== puzzle.rows[r][c]) {
+            return { ...cell, wrong: true, ok: false };
+          }
+          return { ...cell, wrong: false, ok: true };
         })
       )
     );
+
+    const scopeLabel =
+      scope === "letter"
+        ? "Letter check"
+        : scope === "word"
+        ? `Word check (${currentEntry ? `${currentEntry.num}${currentEntry.dir}` : "word"})`
+        : "Puzzle check";
+
+    if (wrongCount > 0) {
+      setCheckBanner({
+        type: "err",
+        text: `${scopeLabel}: ${wrongCount} incorrect letter${wrongCount === 1 ? "" : "s"} marked in red${emptyCount > 0 ? ` (${emptyCount} empty)` : ""}.`,
+      });
+    } else if (rightCount > 0 && emptyCount === 0) {
+      setCheckBanner({
+        type: "ok",
+        text: `${scopeLabel}: all ${rightCount} letter${rightCount === 1 ? "" : "s"} ${rightCount === 1 ? "is" : "are"} correct!`,
+      });
+    } else if (rightCount > 0) {
+      setCheckBanner({
+        type: "info",
+        text: `${scopeLabel}: ${rightCount} correct so far, ${emptyCount} still empty.`,
+      });
+    } else {
+      setCheckBanner({
+        type: "info",
+        text: `${scopeLabel}: fill in a letter first to check.`,
+      });
+    }
   };
 
   const doReveal = (scope: Scope) => {
@@ -516,13 +564,14 @@ export const CrosswordPlayer: React.FC = () => {
     if (scope === "puzzle" && !window.confirm("Reveal the whole puzzle?")) return;
     const targets = new Set(scopeCells(scope).map(([r, c]) => `${r},${c}`));
     setRevealsUsed((n) => n + 1);
+    setCheckBanner(null);
     setGrid((prev) =>
       prev.map((row, r) =>
         row.map((cell, c) => {
           if (!targets.has(`${r},${c}`)) return cell;
           const sol = puzzle.rows[r][c];
           if (cell.v !== sol || cell.wrong) {
-            return { v: sol, wrong: false, rev: true };
+            return { v: sol, wrong: false, rev: true, ok: false };
           }
           return { ...cell, wrong: false };
         })
@@ -539,6 +588,7 @@ export const CrosswordPlayer: React.FC = () => {
     setElapsedSeconds(0);
     setChecksUsed(0);
     setRevealsUsed(0);
+    setCheckBanner(null);
     setSavedState(false);
   };
 
@@ -782,6 +832,18 @@ export const CrosswordPlayer: React.FC = () => {
             </button>
           </div>
 
+          {(checkBanner || isComplete) && (
+            <div
+              className={`check-banner ${checkBanner ? checkBanner.type : "ok"}`}
+              role="status"
+              aria-live="polite"
+            >
+              {checkBanner
+                ? checkBanner.text
+                : `Puzzle solved in ${formatDuration(elapsedSeconds)}! Submit your feedback in the comments panel.`}
+            </div>
+          )}
+
           <div
             className="board"
             role="grid"
@@ -805,6 +867,7 @@ export const CrosswordPlayer: React.FC = () => {
                   isSel ? "sel" : "",
                   isWord ? "word" : "",
                   cell?.wrong ? "wrong" : "",
+                  cell?.ok ? "ok" : "",
                   cell?.rev ? "rev" : "",
                 ]
                   .filter(Boolean)
