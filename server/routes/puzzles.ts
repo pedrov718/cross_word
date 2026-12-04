@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { Router } from "express";
 import type { DatabaseSync } from "node:sqlite";
 import { getAuthenticatedOwner, requireOwner, type AuthedRequest } from "../auth.js";
@@ -12,6 +13,7 @@ interface PuzzleRow {
   clues_json: string;
   circles_json: string;
   is_public: number;
+  listed: number;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -26,6 +28,7 @@ function hydratePuzzle(row: PuzzleRow): PuzzleRecord {
     clues: JSON.parse(row.clues_json) as PuzzleData["clues"],
     circles: JSON.parse(row.circles_json) as [number, number][],
     isPublic: Boolean(row.is_public),
+    listed: row.listed === undefined ? true : Boolean(row.listed),
     createdBy: row.created_by,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -39,6 +42,10 @@ function toSlug(input: string): string {
     .replace(/^-|-$/g, "")
     .slice(0, 48);
   return base || "puzzle";
+}
+
+function generateShareSlug(prefix = "p"): string {
+  return `${toSlug(prefix)}-${crypto.randomBytes(5).toString("hex")}`;
 }
 
 function uniqueSlug(db: DatabaseSync, desired: string): string {
@@ -55,11 +62,11 @@ export function createPuzzlesRouter(db: DatabaseSync): Router {
   const router = Router();
   const guard = requireOwner(db);
 
-  // Public list of active shareable puzzles
+  // Public list of listed shareable puzzles (unlisted link-only puzzles are omitted)
   router.get("/puzzles/public", (_req, res) => {
     const rows = db
       .prepare(
-        "SELECT id, slug, title, rows_json, clues_json, circles_json, is_public, created_by, created_at, updated_at FROM puzzles WHERE is_public = 1 ORDER BY id ASC"
+        "SELECT id, slug, title, rows_json, clues_json, circles_json, is_public, listed, created_by, created_at, updated_at FROM puzzles WHERE is_public = 1 AND listed = 1 ORDER BY id ASC"
       )
       .all() as unknown as PuzzleRow[];
 
@@ -82,7 +89,7 @@ export function createPuzzlesRouter(db: DatabaseSync): Router {
     const slug = String(req.params.slug ?? "");
     const row = db
       .prepare(
-        "SELECT id, slug, title, rows_json, clues_json, circles_json, is_public, created_by, created_at, updated_at FROM puzzles WHERE slug = ?"
+        "SELECT id, slug, title, rows_json, clues_json, circles_json, is_public, listed, created_by, created_at, updated_at FROM puzzles WHERE slug = ?"
       )
       .get(slug) as PuzzleRow | undefined;
 
@@ -124,6 +131,7 @@ export function createPuzzlesRouter(db: DatabaseSync): Router {
         size: compiled.size,
         clueCount: compiled.entries.length,
         isPublic: p.isPublic,
+        listed: p.listed,
         submissionCount: row.submission_count,
         commentCount: row.comment_count,
         createdAt: p.createdAt,
@@ -141,15 +149,22 @@ export function createPuzzlesRouter(db: DatabaseSync): Router {
       return;
     }
 
-    const desiredSlug = typeof req.body?.slug === "string" && req.body.slug.trim() ? req.body.slug : validated.puzzle.title;
+    const useRandomSlug = Boolean(req.body?.unguessableLink);
+    const desiredSlug =
+      typeof req.body?.slug === "string" && req.body.slug.trim()
+        ? req.body.slug
+        : useRandomSlug
+        ? generateShareSlug(validated.puzzle.title)
+        : validated.puzzle.title;
     const slug = uniqueSlug(db, desiredSlug);
     const isPublic = req.body?.isPublic === false ? 0 : 1;
+    const listed = req.body?.listed === false ? 0 : 1;
     const now = new Date().toISOString();
 
     const result = db
       .prepare(
-        `INSERT INTO puzzles (slug, title, rows_json, clues_json, circles_json, is_public, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO puzzles (slug, title, rows_json, clues_json, circles_json, is_public, listed, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         slug,
@@ -158,6 +173,7 @@ export function createPuzzlesRouter(db: DatabaseSync): Router {
         JSON.stringify(validated.puzzle.clues),
         JSON.stringify(validated.puzzle.circles),
         isPublic,
+        listed,
         req.owner?.email ?? null,
         now,
         now
@@ -167,7 +183,7 @@ export function createPuzzlesRouter(db: DatabaseSync): Router {
     res.status(201).json({ puzzle: hydratePuzzle(created) });
   });
 
-  // Owner: update puzzle visibility or title
+  // Owner: update puzzle visibility, listed state, or title
   router.patch("/owner/puzzles/:slug", guard, (req, res) => {
     const slug = String(req.params.slug ?? "");
     const existing = db.prepare("SELECT * FROM puzzles WHERE slug = ?").get(slug) as unknown as PuzzleRow | undefined;
@@ -180,15 +196,41 @@ export function createPuzzlesRouter(db: DatabaseSync): Router {
       typeof req.body?.title === "string" && req.body.title.trim() ? req.body.title.trim() : existing.title;
     const nextPublic =
       typeof req.body?.isPublic === "boolean" ? (req.body.isPublic ? 1 : 0) : existing.is_public;
+    const nextListed =
+      typeof req.body?.listed === "boolean" ? (req.body.listed ? 1 : 0) : existing.listed;
     const now = new Date().toISOString();
 
-    db.prepare("UPDATE puzzles SET title = ?, is_public = ?, updated_at = ? WHERE id = ?").run(
+    db.prepare("UPDATE puzzles SET title = ?, is_public = ?, listed = ?, updated_at = ? WHERE id = ?").run(
       nextTitle,
       nextPublic,
+      nextListed,
       now,
       existing.id
     );
 
+    const updated = db.prepare("SELECT * FROM puzzles WHERE id = ?").get(existing.id) as unknown as PuzzleRow;
+    res.json({ puzzle: hydratePuzzle(updated) });
+  });
+
+  // Owner: rotate a puzzle's slug to a new unguessable link (revoking old link)
+  router.post("/owner/puzzles/:slug/rotate-link", guard, (req, res) => {
+    const slug = String(req.params.slug ?? "");
+    if (slug === "default") {
+      res.status(400).json({ error: "The default puzzle slug cannot be rotated; duplicate or import a puzzle for an unguessable link." });
+      return;
+    }
+    const existing = db.prepare("SELECT * FROM puzzles WHERE slug = ?").get(slug) as unknown as PuzzleRow | undefined;
+    if (!existing) {
+      res.status(404).json({ error: "Puzzle not found." });
+      return;
+    }
+    const newSlug = uniqueSlug(db, generateShareSlug(existing.title));
+    const now = new Date().toISOString();
+    db.prepare("UPDATE puzzles SET slug = ?, listed = 0, updated_at = ? WHERE id = ?").run(
+      newSlug,
+      now,
+      existing.id
+    );
     const updated = db.prepare("SELECT * FROM puzzles WHERE id = ?").get(existing.id) as unknown as PuzzleRow;
     res.json({ puzzle: hydratePuzzle(updated) });
   });

@@ -143,9 +143,9 @@ export function issueLoginCode(db: DatabaseSync, email: string): string {
   const codeHash = hashCode(email, code);
   const expiresAt = Date.now() + CODE_TTL_MS;
   db.prepare(
-    `INSERT INTO login_codes (email, code_hash, expires_at)
-     VALUES (?, ?, ?)
-     ON CONFLICT(email) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at`
+    `INSERT INTO login_codes (email, code_hash, expires_at, attempts)
+     VALUES (?, ?, ?, 0)
+     ON CONFLICT(email) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0`
   ).run(normalizeEmail(email), codeHash, expiresAt);
   return code;
 }
@@ -153,16 +153,47 @@ export function issueLoginCode(db: DatabaseSync, email: string): string {
 export function consumeLoginCode(db: DatabaseSync, email: string, code: string): boolean {
   const norm = normalizeEmail(email);
   const row = db
-    .prepare("SELECT code_hash, expires_at FROM login_codes WHERE email = ?")
-    .get(norm) as { code_hash: string; expires_at: number } | undefined;
+    .prepare("SELECT code_hash, expires_at, attempts FROM login_codes WHERE email = ?")
+    .get(norm) as { code_hash: string; expires_at: number; attempts: number } | undefined;
   if (!row || Date.now() > row.expires_at) {
+    if (row) db.prepare("DELETE FROM login_codes WHERE email = ?").run(norm);
     return false;
   }
   const actual = Buffer.from(hashCode(norm, code.trim()));
   const expected = Buffer.from(row.code_hash);
   if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) {
+    const nextAttempts = (row.attempts || 0) + 1;
+    if (nextAttempts >= 5) {
+      db.prepare("DELETE FROM login_codes WHERE email = ?").run(norm);
+    } else {
+      db.prepare("UPDATE login_codes SET attempts = ? WHERE email = ?").run(nextAttempts, norm);
+    }
     return false;
   }
   db.prepare("DELETE FROM login_codes WHERE email = ?").run(norm);
   return true;
+}
+
+export function requireSameOriginForMutations(req: Request, res: Response, next: NextFunction): void {
+  if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") {
+    next();
+    return;
+  }
+  const origin = req.headers.origin;
+  if (!origin) {
+    next();
+    return;
+  }
+  try {
+    const originHost = new URL(origin).host;
+    const reqHost = req.get("x-forwarded-host") || req.get("host") || "";
+    if (!reqHost || originHost !== reqHost) {
+      res.status(403).json({ error: "Cross-origin state-changing request blocked." });
+      return;
+    }
+  } catch {
+    res.status(403).json({ error: "Invalid Origin header." });
+    return;
+  }
+  next();
 }

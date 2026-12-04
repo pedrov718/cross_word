@@ -543,10 +543,18 @@ export const CrosswordPlayer: React.FC = () => {
   };
 
   const copyShareLink = async () => {
+    const isLocalHost =
+      window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
     const shareUrl = `${window.location.origin}/p/${encodeURIComponent(activeSlug)}`;
     try {
       await navigator.clipboard.writeText(shareUrl);
       setCopiedLink(true);
+      if (isLocalHost) {
+        setSubmitMessage({
+          type: "err",
+          text: `Copied ${shareUrl} — note: localhost links only work on this PC. Deploy the app to get a real URL you can email.`,
+        });
+      }
       window.setTimeout(() => setCopiedLink(false), 2200);
     } catch {
       window.prompt("Copy this shareable puzzle link:", shareUrl);

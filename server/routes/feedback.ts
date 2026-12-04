@@ -1,6 +1,7 @@
 import { Router } from "express";
 import type { DatabaseSync } from "node:sqlite";
 import { getAuthenticatedOwner, requireOwner } from "../auth.js";
+import { createRateLimiter } from "../middleware/rateLimit.js";
 import { compilePuzzle, getClueText, getEntryAnswer } from "../../shared/crossword.js";
 import type { ClueCommentRecord, FeedbackSubmissionRecord, PuzzleData } from "../../shared/types.js";
 
@@ -33,9 +34,14 @@ interface SubmissionDbRow {
 export function createFeedbackRouter(db: DatabaseSync): Router {
   const router = Router();
   const guard = requireOwner(db);
+  const feedbackLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 20,
+    message: "Too many feedback submissions from this IP. Please try again shortly.",
+  });
 
   // Public: submit playtest feedback for a puzzle
-  router.post("/puzzles/:slug/feedback", (req, res) => {
+  router.post("/puzzles/:slug/feedback", feedbackLimiter, (req, res) => {
     const slug = String(req.params.slug ?? "");
     const puzzleRow = db
       .prepare("SELECT id, slug, title, rows_json, clues_json, circles_json, is_public FROM puzzles WHERE slug = ?")

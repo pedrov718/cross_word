@@ -1,6 +1,7 @@
 import { Router } from "express";
 import type { DatabaseSync } from "node:sqlite";
 import { config } from "../config.js";
+import { createRateLimiter } from "../middleware/rateLimit.js";
 import {
   clearSessionCookie,
   consumeLoginCode,
@@ -18,6 +19,11 @@ import {
 export function createAuthRouter(db: DatabaseSync): Router {
   const router = Router();
   const guard = requireOwner(db);
+  const authLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 25,
+    message: "Too many sign-in attempts. Please wait a few minutes and try again.",
+  });
 
   router.get("/auth/config", (_req, res) => {
     res.json({
@@ -31,7 +37,7 @@ export function createAuthRouter(db: DatabaseSync): Router {
     res.json({ user });
   });
 
-  router.post("/auth/google", async (req, res) => {
+  router.post("/auth/google", authLimiter, async (req, res) => {
     try {
       const credential = typeof req.body?.credential === "string" ? req.body.credential : "";
       if (!credential) {
@@ -66,7 +72,7 @@ export function createAuthRouter(db: DatabaseSync): Router {
     }
   });
 
-  router.post("/auth/request-code", (req, res) => {
+  router.post("/auth/request-code", authLimiter, (req, res) => {
     if (!config.allowDevCodeLogin) {
       res.status(403).json({ error: "Verification code login is disabled. Use Sign in with Google." });
       return;
@@ -91,7 +97,7 @@ export function createAuthRouter(db: DatabaseSync): Router {
     });
   });
 
-  router.post("/auth/verify-code", (req, res) => {
+  router.post("/auth/verify-code", authLimiter, (req, res) => {
     if (!config.allowDevCodeLogin) {
       res.status(403).json({ error: "Verification code login is disabled." });
       return;

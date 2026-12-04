@@ -14,6 +14,7 @@ export interface PuzzleRecord extends PuzzleData {
   id: number;
   slug: string;
   isPublic: boolean;
+  listed: boolean;
   createdBy: string | null;
   createdAt: string;
   updatedAt: string;
@@ -26,6 +27,7 @@ export interface PuzzleSummary {
   size: number;
   clueCount: number;
   isPublic: boolean;
+  listed: boolean;
   submissionCount: number;
   commentCount: number;
   createdAt: string;

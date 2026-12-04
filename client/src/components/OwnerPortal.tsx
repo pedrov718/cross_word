@@ -81,6 +81,8 @@ export const OwnerPortal: React.FC = () => {
   const [newPuzzleSlug, setNewPuzzleSlug] = useState("");
   const [newPuzzleJson, setNewPuzzleJson] = useState("");
   const [newPuzzlePublic, setNewPuzzlePublic] = useState(true);
+  const [newPuzzleUnlisted, setNewPuzzleUnlisted] = useState(true);
+  const [newPuzzleRandomLink, setNewPuzzleRandomLink] = useState(true);
 
   // Add owner form
   const [newOwnerEmail, setNewOwnerEmail] = useState("");
@@ -320,8 +322,10 @@ export const OwnerPortal: React.FC = () => {
       const parsed = JSON.parse(newPuzzleJson) as PuzzleData;
       const res = await api.createPuzzle({
         puzzle: parsed,
-        slug: newPuzzleSlug.trim() || undefined,
+        slug: newPuzzleRandomLink ? undefined : newPuzzleSlug.trim() || undefined,
         isPublic: newPuzzlePublic,
+        listed: !newPuzzleUnlisted,
+        unguessableLink: newPuzzleRandomLink,
       });
       setNewPuzzleJson("");
       setNewPuzzleSlug("");
@@ -339,6 +343,28 @@ export const OwnerPortal: React.FC = () => {
       await loadPortalData();
     } catch (err) {
       setPortalError(err instanceof Error ? err.message : "Failed to update puzzle.");
+    }
+  };
+
+  const handleTogglePuzzleListed = async (p: PuzzleSummary) => {
+    try {
+      await api.updatePuzzle(p.slug, { listed: !p.listed });
+      await loadPortalData();
+    } catch (err) {
+      setPortalError(err instanceof Error ? err.message : "Failed to update puzzle listing.");
+    }
+  };
+
+  const handleRotatePuzzleLink = async (p: PuzzleSummary) => {
+    if (!window.confirm(`Generate a new secret link for "${p.title}"? The previous link will stop working.`)) {
+      return;
+    }
+    try {
+      const res = await api.rotatePuzzleLink(p.slug);
+      setPortalInfo(`Rotated share link for "${p.title}" to /p/${res.puzzle.slug}`);
+      await loadPortalData();
+    } catch (err) {
+      setPortalError(err instanceof Error ? err.message : "Failed to rotate link.");
     }
   };
 
@@ -509,6 +535,17 @@ export const OwnerPortal: React.FC = () => {
 
       {portalError && <p className="msg-err">{portalError}</p>}
       {portalInfo && <p className="msg-ok">{portalInfo}</p>}
+
+      {authConfig && (!authConfig.googleClientId || authConfig.allowDevCodeLogin) && (
+        <div className="card" style={{ marginBottom: 14, borderColor: "var(--sel)" }}>
+          <strong>Security checklist before sharing publicly:</strong>{" "}
+          <span className="portal-subtitle">
+            {!authConfig.googleClientId && "Set GOOGLE_CLIENT_ID to enable real Google Sign-In. "}
+            {authConfig.allowDevCodeLogin && "Set ALLOW_DEV_CODE_LOGIN=false in production. "}
+            Use an unlisted unguessable link under Puzzles &amp; Share Links for invite-only email sharing.
+          </span>
+        </div>
+      )}
 
       <div className="stats-grid">
         <div className="stat-card">
@@ -721,17 +758,27 @@ export const OwnerPortal: React.FC = () => {
 
           {showAddPuzzle && (
             <form onSubmit={handleCreatePuzzle} className="comment-item" style={{ marginBottom: 16 }}>
-              <div className="field">
-                <label htmlFor="pSlug">Custom URL slug (optional)</label>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.88rem", marginBottom: 8 }}>
                 <input
-                  id="pSlug"
-                  type="text"
-                  className="input"
-                  placeholder="sunday-theme-v2"
-                  value={newPuzzleSlug}
-                  onChange={(e) => setNewPuzzleSlug(e.target.value)}
+                  type="checkbox"
+                  checked={newPuzzleRandomLink}
+                  onChange={(e) => setNewPuzzleRandomLink(e.target.checked)}
                 />
-              </div>
+                Generate unguessable share link (recommended for email sharing)
+              </label>
+              {!newPuzzleRandomLink && (
+                <div className="field">
+                  <label htmlFor="pSlug">Custom URL slug (optional)</label>
+                  <input
+                    id="pSlug"
+                    type="text"
+                    className="input"
+                    placeholder="sunday-theme-v2"
+                    value={newPuzzleSlug}
+                    onChange={(e) => setNewPuzzleSlug(e.target.value)}
+                  />
+                </div>
+              )}
               <div className="field">
                 <label htmlFor="pJson">Puzzle JSON (title, rows, clues, circles)</label>
                 <textarea
@@ -743,14 +790,24 @@ export const OwnerPortal: React.FC = () => {
                   onChange={(e) => setNewPuzzleJson(e.target.value)}
                 />
               </div>
-              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.88rem", marginBottom: 10 }}>
-                <input
-                  type="checkbox"
-                  checked={newPuzzlePublic}
-                  onChange={(e) => setNewPuzzlePublic(e.target.checked)}
-                />
-                Publicly accessible via share link
-              </label>
+              <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginBottom: 10 }}>
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.88rem" }}>
+                  <input
+                    type="checkbox"
+                    checked={newPuzzlePublic}
+                    onChange={(e) => setNewPuzzlePublic(e.target.checked)}
+                  />
+                  Accessible via share link
+                </label>
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.88rem" }}>
+                  <input
+                    type="checkbox"
+                    checked={newPuzzleUnlisted}
+                    onChange={(e) => setNewPuzzleUnlisted(e.target.checked)}
+                  />
+                  Unlisted (hidden from public dropdown; link-only)
+                </label>
+              </div>
               <button className="btn primary" type="submit">
                 Publish Puzzle
               </button>
@@ -764,7 +821,7 @@ export const OwnerPortal: React.FC = () => {
                   <strong>{p.title}</strong>
                   <span className="badge">/p/{p.slug}</span>
                   <span className={`badge${p.isPublic ? " ok" : ""}`}>
-                    {p.isPublic ? "Public" : "Private"}
+                    {!p.isPublic ? "Private" : p.listed ? "Public & Listed" : "Unlisted (link-only)"}
                   </span>
                 </div>
                 <div className="portal-subtitle">
@@ -780,8 +837,18 @@ export const OwnerPortal: React.FC = () => {
                   <ExternalLink size={14} /> Open
                 </Link>
                 <button className="btn" type="button" onClick={() => handleTogglePuzzlePublic(p)}>
-                  {p.isPublic ? "Make Private" : "Make Public"}
+                  {p.isPublic ? "Make Private" : "Enable Link"}
                 </button>
+                {p.isPublic && (
+                  <button className="btn" type="button" onClick={() => handleTogglePuzzleListed(p)}>
+                    {p.listed ? "Make Unlisted" : "List Publicly"}
+                  </button>
+                )}
+                {p.slug !== "default" && (
+                  <button className="btn" type="button" onClick={() => handleRotatePuzzleLink(p)}>
+                    Rotate Link
+                  </button>
+                )}
                 {puzzles.length > 1 && (
                   <button className="btn danger" type="button" onClick={() => handleDeletePuzzle(p)}>
                     <Trash2 size={14} />

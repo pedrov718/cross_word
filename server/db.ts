@@ -32,6 +32,7 @@ export function createDatabase(dbPath: string = config.dbPath): DatabaseSync {
       clues_json TEXT NOT NULL,
       circles_json TEXT NOT NULL,
       is_public INTEGER NOT NULL DEFAULT 1,
+      listed INTEGER NOT NULL DEFAULT 1,
       created_by TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
@@ -66,9 +67,22 @@ export function createDatabase(dbPath: string = config.dbPath): DatabaseSync {
     CREATE TABLE IF NOT EXISTS login_codes (
       email TEXT PRIMARY KEY,
       code_hash TEXT NOT NULL,
-      expires_at INTEGER NOT NULL
+      expires_at INTEGER NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0
     );
   `);
+
+  // Safe migrations for existing databases
+  try {
+    db.exec("ALTER TABLE puzzles ADD COLUMN listed INTEGER NOT NULL DEFAULT 1;");
+  } catch {
+    // Column already exists
+  }
+  try {
+    db.exec("ALTER TABLE login_codes ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;");
+  } catch {
+    // Column already exists
+  }
 
   const now = new Date().toISOString();
 

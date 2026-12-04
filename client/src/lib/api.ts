@@ -80,15 +80,25 @@ export const api = {
     request<{ ok: boolean }>(`/api/owner/feedback/${id}`, { method: "DELETE" }),
 
   listOwnerPuzzles: () => request<{ puzzles: PuzzleSummary[] }>("/api/owner/puzzles"),
-  createPuzzle: (payload: { puzzle: PuzzleData; slug?: string; isPublic?: boolean }) =>
+  createPuzzle: (payload: {
+    puzzle: PuzzleData;
+    slug?: string;
+    isPublic?: boolean;
+    listed?: boolean;
+    unguessableLink?: boolean;
+  }) =>
     request<{ puzzle: PuzzleRecord }>("/api/owner/puzzles", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
-  updatePuzzle: (slug: string, patch: { title?: string; isPublic?: boolean }) =>
+  updatePuzzle: (slug: string, patch: { title?: string; isPublic?: boolean; listed?: boolean }) =>
     request<{ puzzle: PuzzleRecord }>(`/api/owner/puzzles/${encodeURIComponent(slug)}`, {
       method: "PATCH",
       body: JSON.stringify(patch),
+    }),
+  rotatePuzzleLink: (slug: string) =>
+    request<{ puzzle: PuzzleRecord }>(`/api/owner/puzzles/${encodeURIComponent(slug)}/rotate-link`, {
+      method: "POST",
     }),
   deletePuzzle: (slug: string) =>
     request<{ ok: boolean }>(`/api/owner/puzzles/${encodeURIComponent(slug)}`, { method: "DELETE" }),

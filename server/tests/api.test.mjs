@@ -1,8 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createDatabase } from "../../dist/server/db.js";
-import { createApp } from "../../dist/server/app.js";
-import { createSessionToken, issueLoginCode } from "../../dist/server/auth.js";
+
+// Ensure deterministic test config regardless of local .env settings
+process.env.NODE_ENV = "test";
+process.env.ALLOW_DEV_CODE_LOGIN = "true";
+process.env.OWNER_EMAILS = "pedrov718@gmail.com";
+process.env.SESSION_SECRET = "test-session-secret-at-least-32-chars";
+
+const { config } = await import("../../dist/server/config.js");
+const { createDatabase } = await import("../../dist/server/db.js");
+const { createApp } = await import("../../dist/server/app.js");
+const { createSessionToken, issueLoginCode } = await import("../../dist/server/auth.js");
+const { DEFAULT_PUZZLE } = await import("../../dist/shared/defaultPuzzle.js");
 
 async function startTestServer() {
   const db = createDatabase(":memory:");
@@ -29,9 +38,13 @@ async function startTestServer() {
 test("Crossword API: public puzzle, feedback submission, Gmail owner auth, and owner portal", async () => {
   const { db, baseUrl, close } = await startTestServer();
   try {
-    // 1. Default puzzle seeded from crossword.html
+    // 1. Default puzzle seeded from crossword.html + security headers present
     const puzRes = await fetch(`${baseUrl}/api/puzzles/default`);
     assert.equal(puzRes.status, 200);
+    assert.equal(puzRes.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(puzRes.headers.get("x-frame-options"), "DENY");
+    assert.ok(puzRes.headers.get("content-security-policy")?.includes("https://accounts.google.com"));
+
     const puzBody = await puzRes.json();
     assert.equal(puzBody.puzzle.slug, "default");
     assert.equal(puzBody.puzzle.rows.length, 15);
@@ -113,6 +126,95 @@ test("Crossword API: public puzzle, feedback submission, Gmail owner auth, and o
       body: JSON.stringify({ email: "stranger@gmail.com" }),
     });
     assert.equal(badReq.status, 403);
+  } finally {
+    await close();
+  }
+});
+
+test("Security hardening: CSRF origin block, login code lockout, disabled dev code login, and unlisted link rotation", async () => {
+  const { db, baseUrl, close } = await startTestServer();
+  try {
+    const token = createSessionToken("pedrov718@gmail.com");
+    const sessionCookie = `cw_owner_session=${token}`;
+
+    // 1. Cross-origin state-changing request is blocked
+    const csrfRes = await fetch(`${baseUrl}/api/owner/owners`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: sessionCookie,
+        Origin: "https://evil.example",
+      },
+      body: JSON.stringify({ email: "attacker@gmail.com" }),
+    });
+    assert.equal(csrfRes.status, 403);
+
+    // 2. Login code brute-force lockout after 5 wrong guesses
+    const validCode = issueLoginCode(db, "pedrov718@gmail.com");
+    for (let i = 0; i < 5; i++) {
+      const badTry = await fetch(`${baseUrl}/api/auth/verify-code`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "pedrov718@gmail.com", code: "000000" }),
+      });
+      assert.equal(badTry.status, 401);
+    }
+    // Even the valid code is now invalidated
+    const postLockout = await fetch(`${baseUrl}/api/auth/verify-code`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "pedrov718@gmail.com", code: validCode }),
+    });
+    assert.equal(postLockout.status, 401);
+
+    // 3. Disabling dev code login blocks verify-code with 403
+    const prevAllowDev = config.allowDevCodeLogin;
+    config.allowDevCodeLogin = false;
+    const disabledRes = await fetch(`${baseUrl}/api/auth/verify-code`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "pedrov718@gmail.com", code: "123456" }),
+    });
+    assert.equal(disabledRes.status, 403);
+    config.allowDevCodeLogin = prevAllowDev;
+
+    // 4. Unlisted unguessable puzzle is omitted from public list but accessible via secret slug
+    const createRes = await fetch(`${baseUrl}/api/owner/puzzles`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: sessionCookie,
+      },
+      body: JSON.stringify({
+        puzzle: { ...DEFAULT_PUZZLE, title: "Secret Playtest" },
+        listed: false,
+        unguessableLink: true,
+      }),
+    });
+    assert.equal(createRes.status, 201);
+    const created = (await createRes.json()).puzzle;
+    assert.equal(created.listed, false);
+    assert.match(created.slug, /^secret-playtest-[0-9a-f]{10}$/);
+
+    const pubList = await (await fetch(`${baseUrl}/api/puzzles/public`)).json();
+    assert.ok(!pubList.puzzles.some((p) => p.slug === created.slug));
+
+    const directGet = await fetch(`${baseUrl}/api/puzzles/${created.slug}`);
+    assert.equal(directGet.status, 200);
+
+    // 5. Rotating the share link revokes the old slug
+    const rotateRes = await fetch(`${baseUrl}/api/owner/puzzles/${created.slug}/rotate-link`, {
+      method: "POST",
+      headers: { Cookie: sessionCookie },
+    });
+    assert.equal(rotateRes.status, 200);
+    const rotated = (await rotateRes.json()).puzzle;
+    assert.notEqual(rotated.slug, created.slug);
+
+    const oldSlugRes = await fetch(`${baseUrl}/api/puzzles/${created.slug}`);
+    assert.equal(oldSlugRes.status, 404);
+    const newSlugRes = await fetch(`${baseUrl}/api/puzzles/${rotated.slug}`);
+    assert.equal(newSlugRes.status, 200);
   } finally {
     await close();
   }
