@@ -75,6 +75,7 @@ export const CrosswordPlayer: React.FC = () => {
 
   const finishRef = useRef<HTMLDivElement | null>(null);
   const clueBarRef = useRef<HTMLDivElement | null>(null);
+  const boardRef = useRef<HTMLDivElement | null>(null);
   const mobileInputRef = useRef<MobileCrosswordInputHandle | null>(null);
   const lastPointerTypeRef = useRef<string | null>(null);
   const liRefs = useRef<Record<number, HTMLLIElement | null>>({});
@@ -355,14 +356,32 @@ export const CrosswordPlayer: React.FC = () => {
     mobileInputRef.current?.focus();
     window.setTimeout(() => {
       const bar = clueBarRef.current;
+      const board = boardRef.current;
       if (!bar) return;
-      const rect = bar.getBoundingClientRect();
+      const barRect = bar.getBoundingClientRect();
+      const boardRect = board?.getBoundingClientRect();
       const vvHeight = window.visualViewport?.height ?? window.innerHeight;
-      if (rect.top < 0 || rect.bottom > vvHeight - 120) {
+      if (barRect.top < 0 || (boardRect && boardRect.bottom > vvHeight - 8)) {
         bar.scrollIntoView({ block: "start", behavior: "smooth" });
       }
     }, 160);
   }, []);
+
+  const flipDirection = useCallback(
+    (openMobileKbd = false) => {
+      if (!puzzle || !compiled || !isWhiteCell(puzzle.rows, sel.r, sel.c)) return;
+      const other: Direction = activeDir === "A" ? "D" : "A";
+      if (compiled.entryAt[other][`${sel.r},${sel.c}`] !== undefined) {
+        setDir(other);
+      }
+      if (openMobileKbd) {
+        focusBoardKeyboard();
+      } else if (mobileInputRef.current?.isFocused()) {
+        mobileInputRef.current.reset();
+      }
+    },
+    [puzzle, compiled, sel.r, sel.c, activeDir, focusBoardKeyboard]
+  );
 
   const gotoEntry = useCallback(
     (entryIdx: number, openMobileKbd = false) => {
@@ -395,10 +414,14 @@ export const CrosswordPlayer: React.FC = () => {
   const selectCell = useCallback(
     (r: number, c: number, openMobileKbd = false) => {
       if (!puzzle || !compiled || !isWhiteCell(puzzle.rows, r, c)) return;
+      const isTouchTap = openMobileKbd && shouldUseNativeTouchInput(lastPointerTypeRef.current);
+      const wasKbdFocused = mobileInputRef.current?.isFocused() ?? false;
       if (sel.r === r && sel.c === c) {
-        const other: Direction = activeDir === "A" ? "D" : "A";
-        if (compiled.entryAt[other][`${r},${c}`] !== undefined) {
-          setDir(other);
+        if (!isTouchTap || wasKbdFocused) {
+          const other: Direction = activeDir === "A" ? "D" : "A";
+          if (compiled.entryAt[other][`${r},${c}`] !== undefined) {
+            setDir(other);
+          }
         }
       } else {
         setSel({ r, c });
@@ -872,7 +895,7 @@ export const CrosswordPlayer: React.FC = () => {
             className="clue-bar"
             onClick={(e) => {
               if ((e.target as HTMLElement).closest("button")) return;
-              selectCell(sel.r, sel.c, true);
+              flipDirection(true);
             }}
           >
             <button
@@ -884,7 +907,23 @@ export const CrosswordPlayer: React.FC = () => {
             >
               &#8249;
             </button>
-            <div className="label">{currentEntry ? `${currentEntry.num}${currentEntry.dir}` : ""}</div>
+            <button
+              type="button"
+              className="label dir-toggle"
+              title="Switch Across / Down"
+              aria-label={
+                currentEntry
+                  ? `${currentEntry.num} ${currentEntry.dir === "A" ? "Across" : "Down"}. Tap to switch direction`
+                  : "Switch direction"
+              }
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => flipDirection(true)}
+            >
+              {currentEntry ? `${currentEntry.num}${currentEntry.dir}` : ""}{" "}
+              <span className="dir-arrow" aria-hidden="true">
+                {activeDir === "A" ? "→" : "↓"}
+              </span>
+            </button>
             <div className="text">
               {currentEntry ? getClueText(puzzle, currentEntry.dir, currentEntry.num) : ""}
             </div>
@@ -912,6 +951,7 @@ export const CrosswordPlayer: React.FC = () => {
           )}
 
           <div
+            ref={boardRef}
             className="board"
             role="grid"
             aria-label="Crossword grid"

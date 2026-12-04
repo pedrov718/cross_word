@@ -555,12 +555,18 @@ export const CrosswordBuilder: React.FC<CrosswordBuilderProps> = ({
                         gridContainerRef.current?.focus({ preventScroll: true });
                         return;
                       }
+                      const isTouchTap = shouldUseNativeTouchInput(lastPointerTypeRef.current);
+                      const wasFocused = isTouchTap
+                        ? mobileInputRef.current?.isFocused() ?? false
+                        : document.activeElement === gridContainerRef.current;
                       if (!isBlock && sel.r === r && sel.c === c) {
-                        setDir((d) => (d === "A" ? "D" : "A"));
+                        if (wasFocused) {
+                          setDir((d) => (d === "A" ? "D" : "A"));
+                        }
                       } else {
                         setSel({ r, c });
                       }
-                      if (shouldUseNativeTouchInput(lastPointerTypeRef.current)) {
+                      if (isTouchTap) {
                         mobileInputRef.current?.focus();
                       } else {
                         gridContainerRef.current?.focus({ preventScroll: true });

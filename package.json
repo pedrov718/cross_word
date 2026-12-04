@@ -10,7 +10,8 @@
     "build": "tsc -p tsconfig.server.json && vite build --config client/vite.config.ts",
     "start": "node dist/server/index.js",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit",
-    "test": "node --test server/tests/*.test.mjs"
+    "test": "node --test server/tests/*.test.mjs",
+    "test:browser": "node scripts/test-browser.mjs"
   },
   "dependencies": {
     "@neon/config": "^1.14.17",

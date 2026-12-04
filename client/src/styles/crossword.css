@@ -292,8 +292,29 @@ a {
 .clue-bar .label {
   flex: none;
   font-weight: 700;
-  font-size: 1rem;
-  min-width: 2.4em;
+  font-size: 0.95rem;
+  min-width: 2.8em;
+}
+
+.clue-bar .dir-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-family: inherit;
+  color: #1c1f22;
+  background: rgba(0, 0, 0, 0.1);
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  border-radius: 6px;
+  padding: 5px 8px;
+  min-height: 34px;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.clue-bar .dir-toggle:active {
+  background: rgba(0, 0, 0, 0.2);
 }
 
 .clue-bar .text {

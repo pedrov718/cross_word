@@ -47,16 +47,18 @@ export const MobileCrosswordInput = forwardRef<MobileCrosswordInputHandle, Mobil
     const prevValRef = useRef(SENTINEL);
     const isComposingRef = useRef(false);
 
-    const resetBuffer = () => {
+    const resetBuffer = (moveCursor = false) => {
       const el = inputRef.current;
       isComposingRef.current = false;
       prevValRef.current = SENTINEL;
       if (!el) return;
       el.value = SENTINEL;
-      try {
-        el.setSelectionRange(SENTINEL.length, SENTINEL.length);
-      } catch {
-        // Ignore selection errors
+      if (moveCursor && document.activeElement === el) {
+        try {
+          el.setSelectionRange(SENTINEL.length, SENTINEL.length);
+        } catch {
+          // Ignore selection errors
+        }
       }
     };
 
@@ -64,7 +66,7 @@ export const MobileCrosswordInput = forwardRef<MobileCrosswordInputHandle, Mobil
       focus: () => {
         const el = inputRef.current;
         if (!el) return;
-        resetBuffer();
+        resetBuffer(false);
         el.focus({ preventScroll: true });
         try {
           el.setSelectionRange(SENTINEL.length, SENTINEL.length);
@@ -75,7 +77,7 @@ export const MobileCrosswordInput = forwardRef<MobileCrosswordInputHandle, Mobil
       blur: () => {
         inputRef.current?.blur();
       },
-      reset: resetBuffer,
+      reset: () => resetBuffer(true),
       contains: (node: EventTarget | null) =>
         Boolean(inputRef.current && node instanceof Node && inputRef.current === node),
       isFocused: () => Boolean(inputRef.current && document.activeElement === inputRef.current),
@@ -116,7 +118,7 @@ export const MobileCrosswordInput = forwardRef<MobileCrosswordInputHandle, Mobil
       if (composing) {
         prevValRef.current = next;
       } else {
-        resetBuffer();
+        resetBuffer(true);
       }
     };
 
@@ -136,7 +138,7 @@ export const MobileCrosswordInput = forwardRef<MobileCrosswordInputHandle, Mobil
         spellCheck={false}
         onFocus={() => {
           if (!isComposingRef.current) {
-            resetBuffer();
+            resetBuffer(true);
           }
         }}
         onCompositionStart={() => {
