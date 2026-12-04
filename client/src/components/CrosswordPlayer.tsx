@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { Archive, Check, Copy, Download, RotateCcw, Send, ShieldCheck, Sparkles } from "lucide-react";
+import { Archive, Check, Copy, Download, Plus, RotateCcw, Send, ShieldCheck, Sparkles } from "lucide-react";
 import { api } from "../lib/api";
 import {
   buildFeedbackText,
@@ -788,6 +788,10 @@ export const CrosswordPlayer: React.FC = () => {
           <Link className="btn" to="/archive">
             <Archive size={15} aria-hidden="true" />
             Archive
+          </Link>
+          <Link className="btn" to="/create">
+            <Plus size={15} aria-hidden="true" />
+            Create Crossword
           </Link>
           <button
             className="btn"
