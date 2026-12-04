@@ -8,18 +8,21 @@ import {
   ExternalLink,
   LogOut,
   Mail,
+  Pencil,
   Plus,
   ShieldCheck,
   Trash2,
   UserPlus,
 } from "lucide-react";
 import { api } from "../lib/api";
+import { CrosswordBuilder } from "./CrosswordBuilder";
 import type {
   AuthConfig,
   AuthUser,
   FeedbackSubmissionRecord,
   OwnerRecord,
   PuzzleData,
+  PuzzleRecord,
   PuzzleSummary,
 } from "../../../shared/types";
 
@@ -76,7 +79,8 @@ export const OwnerPortal: React.FC = () => {
   const [viewMode, setViewMode] = useState<FeedbackViewMode>("submissions");
   const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
 
-  // Add puzzle form
+  // Add / edit puzzle form
+  const [builderTarget, setBuilderTarget] = useState<"closed" | "create" | PuzzleRecord>("closed");
   const [showAddPuzzle, setShowAddPuzzle] = useState(false);
   const [newPuzzleSlug, setNewPuzzleSlug] = useState("");
   const [newPuzzleJson, setNewPuzzleJson] = useState("");
@@ -375,6 +379,17 @@ export const OwnerPortal: React.FC = () => {
       await loadPortalData();
     } catch (err) {
       setPortalError(err instanceof Error ? err.message : "Failed to delete puzzle.");
+    }
+  };
+
+  const handleOpenEditPuzzle = async (slug: string) => {
+    setPortalError(null);
+    try {
+      const res = await api.getPuzzle(slug);
+      setShowAddPuzzle(false);
+      setBuilderTarget(res.puzzle);
+    } catch (err) {
+      setPortalError(err instanceof Error ? err.message : "Failed to load puzzle for editing.");
     }
   };
 
@@ -745,15 +760,42 @@ export const OwnerPortal: React.FC = () => {
       )}
 
       {tab === "puzzles" && (
+        builderTarget !== "closed" ? (
+          <CrosswordBuilder
+            initialPuzzle={builderTarget === "create" ? null : builderTarget}
+            onCancel={() => setBuilderTarget("closed")}
+            onSaved={async (saved) => {
+              setBuilderTarget("closed");
+              setPortalInfo(
+                saved.isPublic
+                  ? `Saved "${saved.title}"! Share link: ${window.location.origin}/p/${saved.slug}`
+                  : `Saved private draft "${saved.title}".`
+              );
+              await loadPortalData();
+            }}
+          />
+        ) : (
         <div className="card">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>
             <div>
               <h2 style={{ margin: 0, fontSize: "1.1rem" }}>Shareable Puzzles</h2>
-              <p className="portal-subtitle">Copy a link to send to playtesters, or import a new puzzle JSON.</p>
+              <p className="portal-subtitle">Create new crosswords visually, edit existing ones, or copy share links for playtesters.</p>
             </div>
-            <button className="btn primary" type="button" onClick={() => setShowAddPuzzle((v) => !v)}>
-              <Plus size={15} /> {showAddPuzzle ? "Cancel" : "Import Puzzle JSON"}
-            </button>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button
+                className="btn primary"
+                type="button"
+                onClick={() => {
+                  setShowAddPuzzle(false);
+                  setBuilderTarget("create");
+                }}
+              >
+                <Plus size={15} /> Create Crossword
+              </button>
+              <button className="btn" type="button" onClick={() => setShowAddPuzzle((v) => !v)}>
+                {showAddPuzzle ? "Cancel JSON" : "Paste JSON"}
+              </button>
+            </div>
           </div>
 
           {showAddPuzzle && (
@@ -830,6 +872,9 @@ export const OwnerPortal: React.FC = () => {
                 </div>
               </div>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <button className="btn" type="button" onClick={() => handleOpenEditPuzzle(p.slug)}>
+                  <Pencil size={14} /> Edit
+                </button>
                 <button className="btn" type="button" onClick={() => copyShareUrl(p.slug)}>
                   <Copy size={14} /> {copiedSlug === p.slug ? "Copied!" : "Copy link"}
                 </button>
@@ -858,6 +903,7 @@ export const OwnerPortal: React.FC = () => {
             </div>
           ))}
         </div>
+        )
       )}
 
       {tab === "owners" && (

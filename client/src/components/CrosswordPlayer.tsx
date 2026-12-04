@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { Check, Copy, Download, RotateCcw, Send, ShieldCheck, Sparkles } from "lucide-react";
+import { Archive, Check, Copy, Download, RotateCcw, Send, ShieldCheck, Sparkles } from "lucide-react";
 import { api } from "../lib/api";
 import {
   buildFeedbackText,
@@ -735,6 +735,10 @@ export const CrosswordPlayer: React.FC = () => {
           <span className="timer-pill" title="Solve timer">
             {formatDuration(elapsedSeconds)}
           </span>
+          <Link className="btn" to="/archive">
+            <Archive size={15} aria-hidden="true" />
+            Archive
+          </Link>
           <button
             className="btn"
             type="button"

@@ -222,6 +222,45 @@ test("Security hardening: CSRF origin block, login code lockout, disabled dev co
     assert.equal(oldSlugRes.status, 404);
     const newSlugRes = await fetch(`${baseUrl}/api/puzzles/${rotated.slug}`);
     assert.equal(newSlugRes.status, 200);
+
+    // 6. Draft puzzles allow blank '.' cells, refuse publishing until filled, and publish cleanly once edited
+    const draftPayload = {
+      title: "Mini Draft",
+      rows: ["CAT", "A.E", "TEN"],
+      clues: { A: { "1": "Feline", "5": "Number" }, D: { "1": "Meower" } },
+      circles: [[0, 0]],
+    };
+    const draftRes = await fetch(`${baseUrl}/api/owner/puzzles`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: sessionCookie },
+      body: JSON.stringify({ puzzle: draftPayload, isPublic: false, listed: false, unguessableLink: true }),
+    });
+    assert.equal(draftRes.status, 201);
+    const draft = (await draftRes.json()).puzzle;
+    assert.equal(draft.isPublic, false);
+
+    // Cannot publish while a '.' blank cell remains
+    const badPublishRes = await fetch(`${baseUrl}/api/owner/puzzles/${draft.slug}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Cookie: sessionCookie },
+      body: JSON.stringify({ isPublic: true }),
+    });
+    assert.equal(badPublishRes.status, 400);
+
+    // Fill the blank cell and publish via PATCH
+    const goodPublishRes = await fetch(`${baseUrl}/api/owner/puzzles/${draft.slug}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Cookie: sessionCookie },
+      body: JSON.stringify({
+        puzzle: { ...draftPayload, rows: ["CAT", "ARE", "TEN"] },
+        isPublic: true,
+        listed: false,
+      }),
+    });
+    assert.equal(goodPublishRes.status, 200);
+    const published = (await goodPublishRes.json()).puzzle;
+    assert.equal(published.isPublic, true);
+    assert.equal(published.rows[1], "ARE");
   } finally {
     await close();
   }

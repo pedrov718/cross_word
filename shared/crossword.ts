@@ -82,7 +82,10 @@ export function getEntryAnswer(puzzle: PuzzleData, entry: CrosswordEntry): strin
   return entry.cells.map(([r, c]) => puzzle.rows[r]?.[c] ?? "").join("");
 }
 
-export function validatePuzzleData(input: unknown): { ok: true; puzzle: PuzzleData } | { ok: false; error: string } {
+export function validatePuzzleData(
+  input: unknown,
+  options: { allowBlanks?: boolean } = {}
+): { ok: true; puzzle: PuzzleData } | { ok: false; error: string } {
   if (!input || typeof input !== "object") {
     return { ok: false, error: "Puzzle payload must be a JSON object." };
   }
@@ -92,13 +95,19 @@ export function validatePuzzleData(input: unknown): { ok: true; puzzle: PuzzleDa
     return { ok: false, error: "rows must be an array of 3 to 25 strings." };
   }
   const n = obj.rows.length;
+  const pattern = options.allowBlanks ? /^[A-Z#.]+$/i : /^[A-Z#]+$/i;
   const rows: string[] = [];
   for (const r of obj.rows) {
     if (typeof r !== "string" || r.length !== n) {
       return { ok: false, error: `Each row must be a string of length ${n} (square grid).` };
     }
-    if (!/^[A-Z#]+$/i.test(r)) {
-      return { ok: false, error: "Rows may only contain letters A-Z and # for black squares." };
+    if (!pattern.test(r)) {
+      return {
+        ok: false,
+        error: options.allowBlanks
+          ? "Rows may only contain letters A-Z, . for empty cells, and # for black squares."
+          : "Every white square must be filled with a letter A-Z before publishing (use # for black squares, or save as a Private Draft).",
+      };
     }
     rows.push(r.toUpperCase());
   }

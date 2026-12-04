@@ -91,7 +91,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
-  updatePuzzle: (slug: string, patch: { title?: string; isPublic?: boolean; listed?: boolean }) =>
+  updatePuzzle: (
+    slug: string,
+    patch: { title?: string; isPublic?: boolean; listed?: boolean; puzzle?: PuzzleData }
+  ) =>
     request<{ puzzle: PuzzleRecord }>(`/api/owner/puzzles/${encodeURIComponent(slug)}`, {
       method: "PATCH",
       body: JSON.stringify(patch),
